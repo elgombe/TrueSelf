@@ -11,7 +11,13 @@ class Config:
     STORAGE_DIR = BASE_DIR / "storage"
     WEIGHTS_DIR = BASE_DIR / "weights"
     MAX_CONTENT_LENGTH = 10 * 1024 * 1024  # 10 MB per request
-    CORS_ORIGINS = os.environ.get("CORS_ORIGINS", "http://localhost:4321").split(",")
+    # Dev default: the Astro site on any localhost port. Set CORS_ORIGINS
+    # (comma-separated) to the real frontend origin when deploying.
+    CORS_ORIGINS = (
+        os.environ["CORS_ORIGINS"].split(",")
+        if os.environ.get("CORS_ORIGINS")
+        else [r"http://localhost:\d+", r"http://127\.0\.0\.1:\d+"]
+    )
 
     # Decision thresholds. Tune these from the evaluation results
     # (APCER/BPCER trade-off) rather than by hand.

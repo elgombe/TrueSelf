@@ -1,10 +1,39 @@
 export const API_URL = import.meta.env.PUBLIC_API_URL ?? 'http://localhost:5000';
 
+export type Decision = 'approve' | 'reject' | 'refer';
+export type Status = 'auto' | 'pending_review' | 'reviewed';
+export type CheckName = 'liveness' | 'deepfake' | 'match';
+export type CheckResult = 'pass' | 'fail' | 'borderline' | 'unavailable';
+
+export type Verification = {
+  id: string;
+  created_at: string;
+  selfie_file: string;
+  id_file: string;
+  scores: Record<CheckName, number | null>;
+  quality_issues: string[];
+  decision: Decision;
+  reasons: { check: CheckName | 'quality'; result: CheckResult; message: string }[];
+  heatmaps: Partial<Record<'liveness' | 'deepfake', string>>;
+  status: Status;
+  final_decision: Decision;
+  review: { decision: Decision | null; notes: string | null; reviewed_at: string | null };
+};
+
+export type VerifyResponse = { id: string; decision: Decision; reasons: string[] };
+
+export type Thresholds = Record<CheckName, { approve: number; reject: number }>;
+
 export const fileUrl = (kind: 'uploads' | 'heatmaps', name: string) =>
   `${API_URL}/api/files/${kind}/${encodeURIComponent(name)}`;
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}/api${path}`, init);
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/api${path}`, init);
+  } catch {
+    throw new Error(`Cannot reach the TrueSelf API at ${API_URL}. Is the backend running?`);
+  }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
   return body as T;

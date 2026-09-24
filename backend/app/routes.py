@@ -37,6 +37,11 @@ def health():
     return {"status": "ok"}
 
 
+@api.get("/settings")
+def settings():
+    return {"thresholds": current_app.config["THRESHOLDS"]}
+
+
 @api.post("/verify")
 def verify():
     """Customer submits a selfie and an ID document image."""

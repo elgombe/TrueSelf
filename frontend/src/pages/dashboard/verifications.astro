@@ -1,0 +1,8 @@
+---
+import Base from '@/layouts/Base.astro';
+import VerificationsPage from '@/components/dashboard/VerificationsPage';
+---
+
+<Base title="Verifications">
+  <VerificationsPage client:only="react" />
+</Base>

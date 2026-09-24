@@ -1,4 +1,5 @@
-export const API_URL = import.meta.env.PUBLIC_API_URL ?? 'http://localhost:5000';
+// Empty = same origin: the dev server proxies /api to Flask (astro.config.mjs).
+export const API_URL = import.meta.env.PUBLIC_API_URL || '';
 
 export type Decision = 'approve' | 'reject' | 'refer';
 export type Status = 'auto' | 'pending_review' | 'reviewed';
@@ -42,7 +43,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(`${API_URL}/api${path}`, init);
   } catch {
-    throw new Error(`Cannot reach the TrueSelf API at ${API_URL}. Is the backend running?`);
+    throw new Error(`Cannot reach the TrueSelf API${API_URL ? ` at ${API_URL}` : ''}. Is the backend running?`);
   }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);

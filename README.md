@@ -21,7 +21,16 @@ Frontend (http://localhost:4321):
     npm install
     npm run dev
 
-The camera only works on `localhost` or HTTPS. To test from a phone, expose the frontend over HTTPS (e.g. a tunnel) and set `PUBLIC_API_URL` in `frontend/.env` and `CORS_ORIGINS` for the backend accordingly.
+The frontend calls `/api` on its own origin and the dev server proxies it to Flask, which listens on localhost only.
+
+### Testing on a phone
+
+Phone browsers only allow the camera over HTTPS, so run the frontend with a self-signed certificate:
+
+    cd frontend
+    npm run dev:phone
+
+Then, with the phone on the same Wi-Fi, open `https://<your PC's LAN IP>:4321` and accept the certificate warning. Windows Firewall must allow inbound TCP 4321; some public or campus Wi-Fi networks block device-to-device traffic entirely, in which case use a phone hotspot or an HTTPS tunnel.
 
 ## Status
 

@@ -1,6 +1,6 @@
 ---
 import Base from '@/layouts/Base.astro';
-import VerifyFlow from '@/components/verify/VerifyFlow';
+import VerifyApp from '@/components/verify/VerifyApp';
 ---
 
 <Base title="Verify your identity">
@@ -13,7 +13,7 @@ import VerifyFlow from '@/components/verify/VerifyFlow';
         <h1 class="font-heading text-2xl font-semibold tracking-tight text-brand">Verify your identity</h1>
         <p class="mt-1 text-sm text-muted-foreground">It takes about a minute. You'll need your national ID and your phone's camera.</p>
       </div>
-      <VerifyFlow client:load />
+      <VerifyApp client:load />
     </main>
   </div>
 </Base>

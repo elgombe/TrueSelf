@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { api, type Decision, type VerifyResponse } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { IdCamera } from './IdCamera';
 import { LivenessCamera, type LivenessResult } from './LivenessCamera';
 
 type Step = 0 | 1 | 2;
@@ -54,8 +55,23 @@ function Stepper({ step }: { step: Step }) {
 
 function IdStep({ file, onFile, onNext }: { file: File | null; onFile: (f: File | null) => void; onNext: () => void }) {
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const [cameraOn, setCameraOn] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
   const preview = React.useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   React.useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview]);
+
+  const startCamera = () => {
+    setError(null);
+    onFile(null);
+    setCameraOn(true);
+  };
+  // No `capture` attribute: that launches the camera app, and low-memory phones
+  // often discard the backgrounded tab. Upload is the gallery/file fallback.
+  const upload = () => {
+    setError(null);
+    setCameraOn(false);
+    inputRef.current?.click();
+  };
 
   return (
     <>
@@ -63,43 +79,66 @@ function IdStep({ file, onFile, onNext }: { file: File | null; onFile: (f: File 
         <CardTitle className="text-lg">Photograph your national ID</CardTitle>
         <CardDescription>Place it on a flat, dark surface in good light. Make sure your photo on the card is clear.</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-3">
         <input
           ref={inputRef}
           type="file"
           accept="image/*"
-          capture="environment"
           className="hidden"
-          onChange={(e) => onFile(e.target.files?.[0] ?? null)}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onFile(f);
+            e.target.value = ''; // allow choosing the same file again
+          }}
         />
-        {preview ? (
+        {cameraOn ? (
+          <IdCamera
+            onCapture={(f) => {
+              setCameraOn(false);
+              onFile(f);
+            }}
+            onError={(msg) => {
+              setCameraOn(false);
+              setError(msg);
+            }}
+          />
+        ) : preview ? (
           <div className="overflow-hidden rounded-xl ring-1 ring-foreground/10">
             <img src={preview} alt="Your ID document" className="aspect-[1.586] w-full bg-muted object-contain" />
           </div>
         ) : (
           <button
             type="button"
-            onClick={() => inputRef.current?.click()}
+            onClick={startCamera}
             className="flex aspect-[1.586] w-full flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 text-center transition-colors hover:border-primary/60 hover:bg-primary/10"
           >
             <span className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
               <IdCard className="size-6" />
             </span>
-            <span className="text-sm font-medium">Take a photo or upload</span>
-            <span className="text-xs text-muted-foreground">JPG or PNG, up to 10 MB</span>
+            <span className="text-sm font-medium">Take a photo of your ID</span>
+            <span className="text-xs text-muted-foreground">Uses your phone's back camera</span>
           </button>
         )}
+        {error ? (
+          <Alert variant="destructive">
+            <CircleAlert />
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        ) : null}
       </CardContent>
-      <CardFooter className="gap-2">
+      <CardFooter className="flex-wrap gap-2">
         {file ? (
-          <Button variant="outline" onClick={() => inputRef.current?.click()}>
+          <Button variant="outline" onClick={startCamera}>
             <RotateCcw /> Retake
           </Button>
-        ) : (
-          <Button variant="outline" onClick={() => inputRef.current?.click()}>
-            <Upload /> Choose photo
+        ) : cameraOn ? (
+          <Button variant="ghost" onClick={() => setCameraOn(false)}>
+            Cancel
           </Button>
-        )}
+        ) : null}
+        <Button variant="ghost" onClick={upload}>
+          <Upload /> Upload instead
+        </Button>
         <Button className="ml-auto" disabled={!file} onClick={onNext}>
           Continue
         </Button>

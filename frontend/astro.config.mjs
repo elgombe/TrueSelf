@@ -10,5 +10,10 @@ export default defineConfig({
 
   vite: {
     plugins: [tailwindcss()],
+    server: {
+      // The browser calls /api on this same origin and the dev server forwards
+      // it to Flask, so phones on the LAN only need to reach this port.
+      proxy: { '/api': 'http://127.0.0.1:5000' },
+    },
   },
 });

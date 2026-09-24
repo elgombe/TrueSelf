@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "astro dev",
+    "dev:phone": "astro dev --config astro.config.phone.mjs",
     "build": "astro build",
     "preview": "astro preview",
     "postinstall": "node scripts/setup-mediapipe.mjs"
@@ -30,6 +31,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.10",
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
     "typescript": "^6.0.3"
   }
 }

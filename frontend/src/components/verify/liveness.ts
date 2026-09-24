@@ -64,6 +64,34 @@ export function poseFromLandmarks(lm: NormalizedLandmark[], width: number, heigh
   };
 }
 
+/**
+ * getUserMedia with customer-friendly errors. Browsers remove
+ * navigator.mediaDevices entirely on insecure (plain http) pages.
+ */
+export async function openCamera(video: MediaTrackConstraints): Promise<MediaStream> {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error(
+      window.isSecureContext
+        ? 'This browser cannot use the camera. Please try Chrome or Safari.'
+        : 'The camera only works on a secure connection. Open this page using https:// and try again.',
+    );
+  }
+  try {
+    return await navigator.mediaDevices.getUserMedia({ video, audio: false });
+  } catch (e) {
+    const name = e instanceof DOMException ? e.name : '';
+    throw new Error(
+      name === 'NotAllowedError'
+        ? 'Camera access was blocked. Allow camera access for this site in your browser settings and try again.'
+        : name === 'NotFoundError' || name === 'OverconstrainedError'
+          ? 'No suitable camera was found on this device.'
+          : name === 'NotReadableError'
+            ? 'Your camera is being used by another app. Close it and try again.'
+            : 'We could not open your camera. Please try again.',
+    );
+  }
+}
+
 export function captureFrame(video: HTMLVideoElement): Promise<Blob> {
   const canvas = document.createElement('canvas');
   canvas.width = video.videoWidth;

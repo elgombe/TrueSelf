@@ -8,6 +8,7 @@ import {
   captureFrame,
   FRONTAL,
   loadLandmarker,
+  openCamera,
   poseFromLandmarks,
   TURN,
   UP,
@@ -66,10 +67,7 @@ export function LivenessCamera({
       let challenge: { id: string; steps: Action[] };
       let landmarker: Awaited<ReturnType<typeof loadLandmarker>>;
       // The selfie must come from the live camera, never an uploaded file.
-      const camera = navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } },
-        audio: false,
-      });
+      const camera = openCamera({ facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } });
       // Keep a handle as soon as it opens so cleanup can always release it,
       // and release it straight away if this attempt was already abandoned.
       let abandoned = false;
@@ -88,11 +86,7 @@ export function LivenessCamera({
       } catch (e) {
         abandoned = true;
         release();
-        const msg =
-          e instanceof DOMException
-            ? 'We could not open your camera. Allow camera access in your browser and try again.'
-            : (e as Error).message;
-        if (!cancelled) onError(msg);
+        if (!cancelled) onError((e as Error).message);
         return;
       }
       if (cancelled) return release();

@@ -1,0 +1,95 @@
+---
+import Base from '../../layouts/Base.astro';
+---
+
+<Base title="Compliance dashboard" wide>
+  <h1>Verifications</h1>
+
+  <div class="filters">
+    <label>
+      Show
+      <select id="status">
+        <option value="pending_review">Awaiting review</option>
+        <option value="">All</option>
+        <option value="auto">Auto-decided</option>
+        <option value="reviewed">Reviewed</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="card table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Submitted</th>
+          <th>System decision</th>
+          <th>Liveness</th>
+          <th>Deepfake</th>
+          <th>Match</th>
+          <th>Final</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="empty" class="muted hidden">No verifications.</p>
+    <p id="error" class="error hidden"></p>
+  </div>
+</Base>
+
+<style>
+  .filters { margin-bottom: 12px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { font-size: 0.85em; color: var(--muted); font-weight: 600; }
+</style>
+
+<script>
+  import { api } from '../../lib/api';
+
+  type Row = {
+    id: string;
+    created_at: string;
+    decision: string;
+    final_decision: string;
+    status: string;
+    scores: Record<string, number | null>;
+  };
+
+  const statusSel = document.getElementById('status') as HTMLSelectElement;
+  const tbody = document.getElementById('rows')!;
+  const empty = document.getElementById('empty')!;
+  const error = document.getElementById('error')!;
+
+  const fmt = (n: number | null) => (n == null ? '—' : n.toFixed(2));
+  const badge = (d: string) => `<span class="badge ${d}">${d}</span>`;
+
+  async function load() {
+    error.classList.add('hidden');
+    try {
+      const q = statusSel.value ? `?status=${statusSel.value}` : '';
+      const rows = await api<Row[]>(`/verifications${q}`);
+      tbody.innerHTML = rows
+        .map(
+          (r) => `<tr>
+            <td>${new Date(r.created_at).toLocaleString()}</td>
+            <td>${badge(r.decision)}</td>
+            <td>${fmt(r.scores.liveness)}</td>
+            <td>${fmt(r.scores.deepfake)}</td>
+            <td>${fmt(r.scores.match)}</td>
+            <td>${r.status === 'pending_review' ? '<span class="muted">pending</span>' : badge(r.final_decision)}</td>
+            <td><a href="/dashboard/case?id=${encodeURIComponent(r.id)}">Open</a></td>
+          </tr>`,
+        )
+        .join('');
+      empty.classList.toggle('hidden', rows.length > 0);
+    } catch (e) {
+      error.textContent = (e as Error).message;
+      error.classList.remove('hidden');
+    }
+  }
+
+  statusSel.addEventListener('change', load);
+  load();
+</script>

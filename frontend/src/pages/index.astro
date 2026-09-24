@@ -1,0 +1,172 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Verify your identity">
+  <h1>Verify your identity</h1>
+
+  <section class="card" id="step-id">
+    <h2>1. Photograph your ID</h2>
+    <p class="muted">Place your national ID on a flat surface in good light.</p>
+    <input id="id-input" type="file" accept="image/*" capture="environment" />
+    <img id="id-preview" class="hidden" alt="ID document preview" />
+  </section>
+
+  <section class="card" id="step-selfie">
+    <h2>2. Take a selfie</h2>
+    <p class="muted">Look straight at the camera. Remove glasses or hats.</p>
+    <video id="video" class="hidden" autoplay playsinline muted></video>
+    <img id="selfie-preview" class="hidden" alt="Selfie preview" />
+    <canvas id="canvas" class="hidden"></canvas>
+    <div class="actions">
+      <button id="start-camera" type="button">Open camera</button>
+      <button id="capture" type="button" class="hidden">Take selfie</button>
+      <button id="retake" type="button" class="secondary hidden">Retake</button>
+    </div>
+    <p id="camera-error" class="error hidden"></p>
+  </section>
+
+  <button id="submit" type="button" disabled>Submit for verification</button>
+  <p id="submit-error" class="error hidden"></p>
+
+  <section class="card hidden" id="result">
+    <h2>Result: <span id="result-badge" class="badge"></span></h2>
+    <p id="result-summary"></p>
+    <ul id="result-reasons"></ul>
+    <p class="muted">Reference: <code id="result-id"></code></p>
+  </section>
+</Base>
+
+<style>
+  .actions { display: flex; gap: 8px; margin-top: 12px; }
+  #id-preview, #selfie-preview, #video { margin-top: 12px; }
+  #video { transform: scaleX(-1); }
+  #submit { width: 100%; }
+</style>
+
+<script>
+  import { api } from '../lib/api';
+
+  const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+  const show = (el: HTMLElement, on = true) => el.classList.toggle('hidden', !on);
+
+  const idInput = $<HTMLInputElement>('id-input');
+  const idPreview = $<HTMLImageElement>('id-preview');
+  const video = $<HTMLVideoElement>('video');
+  const canvas = $<HTMLCanvasElement>('canvas');
+  const selfiePreview = $<HTMLImageElement>('selfie-preview');
+  const startBtn = $<HTMLButtonElement>('start-camera');
+  const captureBtn = $<HTMLButtonElement>('capture');
+  const retakeBtn = $<HTMLButtonElement>('retake');
+  const submitBtn = $<HTMLButtonElement>('submit');
+  const cameraError = $('camera-error');
+  const submitError = $('submit-error');
+
+  let idFile: File | null = null;
+  let selfieBlob: Blob | null = null;
+  let stream: MediaStream | null = null;
+
+  const updateSubmit = () => (submitBtn.disabled = !(idFile && selfieBlob));
+
+  idInput.addEventListener('change', () => {
+    idFile = idInput.files?.[0] ?? null;
+    if (idFile) {
+      idPreview.src = URL.createObjectURL(idFile);
+      show(idPreview);
+    }
+    updateSubmit();
+  });
+
+  async function startCamera() {
+    show(cameraError, false);
+    try {
+      // The selfie must come from the live camera, not an uploaded file.
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+      video.srcObject = stream;
+      show(video);
+      show(selfiePreview, false);
+      show(startBtn, false);
+      show(retakeBtn, false);
+      show(captureBtn);
+    } catch (err) {
+      cameraError.textContent =
+        'Could not open the camera. Allow camera access, and use HTTPS or localhost.';
+      show(cameraError);
+    }
+  }
+
+  function stopCamera() {
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = null;
+  }
+
+  startBtn.addEventListener('click', startCamera);
+  retakeBtn.addEventListener('click', () => {
+    selfieBlob = null;
+    updateSubmit();
+    startCamera();
+  });
+
+  captureBtn.addEventListener('click', () => {
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d')!.drawImage(video, 0, 0);
+    canvas.toBlob(
+      (blob) => {
+        selfieBlob = blob;
+        if (blob) selfiePreview.src = URL.createObjectURL(blob);
+        stopCamera();
+        show(video, false);
+        show(captureBtn, false);
+        show(selfiePreview);
+        show(retakeBtn);
+        updateSubmit();
+      },
+      'image/jpeg',
+      0.92,
+    );
+  });
+
+  const SUMMARY: Record<string, string> = {
+    approve: 'Your identity has been verified.',
+    reject: 'We could not verify your identity. You can ask for a manual review using the reference below.',
+    refer: 'Your application needs a manual check by our team. We will contact you.',
+  };
+
+  submitBtn.addEventListener('click', async () => {
+    if (!idFile || !selfieBlob) return;
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Verifying…';
+    show(submitError, false);
+
+    const form = new FormData();
+    form.append('id_document', idFile);
+    form.append('selfie', selfieBlob, 'selfie.jpg');
+
+    try {
+      const res = await api<{ id: string; decision: string; reasons: string[] }>('/verify', {
+        method: 'POST',
+        body: form,
+      });
+      const badge = $('result-badge');
+      badge.textContent = res.decision;
+      badge.className = `badge ${res.decision}`;
+      $('result-summary').textContent = SUMMARY[res.decision] ?? '';
+      $('result-reasons').replaceChildren(
+        ...res.reasons.map((r) => Object.assign(document.createElement('li'), { textContent: r })),
+      );
+      $('result-id').textContent = res.id;
+      show($('result'));
+      $('result').scrollIntoView({ behavior: 'smooth' });
+      submitBtn.textContent = 'Submitted';
+    } catch (err) {
+      submitError.textContent = (err as Error).message;
+      show(submitError);
+      submitBtn.textContent = 'Submit for verification';
+      updateSubmit();
+    }
+  });
+</script>

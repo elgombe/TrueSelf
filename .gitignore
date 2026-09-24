@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+backend/trueself.db
+backend/storage/
+backend/weights/*
+!backend/weights/README.md
+
+# Node / Astro
+node_modules/
+frontend/dist/
+frontend/.astro/
+.env

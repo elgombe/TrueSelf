@@ -1,5 +1,6 @@
 """The TrueSelf verification pipeline: preprocess -> liveness -> deepfake -> match -> decide."""
 
+from .active_liveness import verify_challenge
 from .decision import decide
 from .explain import save_heatmap_overlay
 from .faces import FaceAnalyzer
@@ -18,7 +19,19 @@ def _get_models(weights_dir):
     return _models
 
 
-def run_pipeline(selfie_path, id_path, *, verification_id, thresholds, weights_dir, heatmap_dir):
+def run_pipeline(
+    selfie_path,
+    id_path,
+    *,
+    verification_id,
+    thresholds,
+    weights_dir,
+    heatmap_dir,
+    challenge_steps=None,
+    frame_paths=(),
+):
+    """challenge_steps/frame_paths: the head-movement challenge issued for this
+    session and one captured frame per step (see active_liveness.py)."""
     models = _get_models(weights_dir)
 
     selfie = load_image(selfie_path)
@@ -35,7 +48,19 @@ def run_pipeline(selfie_path, id_path, *, verification_id, thresholds, weights_d
     id_det = id_faces[0] if id_faces else None
     selfie_crop = crop_face(selfie, selfie_det.bbox) if selfie_det else None
 
+    # Liveness = active head-movement challenge + passive anti-spoofing model.
+    # Take the weaker of whichever is available.
     liveness = models["liveness"].predict(selfie_crop)
+    liveness_detail = None
+    if challenge_steps is not None:
+        frames = [load_image(p) for p in frame_paths]
+        liveness_detail = verify_challenge(challenge_steps, selfie_det, frames, models["faces"])
+        files = [selfie_path.name, *(p.name for p in frame_paths)]
+        for step, name in zip(liveness_detail["steps"], files):
+            step["file"] = name
+    liveness_scores = [s for s in (liveness["score"],) if s is not None]
+    if liveness_detail:
+        liveness_scores.append(liveness_detail["score"])
     deepfake = models["deepfake"].predict(selfie_crop)
     match = models["match"].compare(selfie_det, id_det)
 
@@ -47,11 +72,12 @@ def run_pipeline(selfie_path, id_path, *, verification_id, thresholds, weights_d
             heatmaps[name] = filename
 
     scores = {
-        "liveness": liveness["score"],
+        "liveness": min(liveness_scores) if liveness_scores else None,
         "deepfake": deepfake["score"],
         "match": match["score"],
     }
-    decision, reasons = decide(scores, thresholds, quality_issues)
+    notes = {"liveness": liveness_detail["messages"]} if liveness_detail else {}
+    decision, reasons = decide(scores, thresholds, quality_issues, notes)
 
     return {
         "scores": scores,
@@ -59,4 +85,5 @@ def run_pipeline(selfie_path, id_path, *, verification_id, thresholds, weights_d
         "decision": decision,
         "reasons": reasons,
         "heatmaps": heatmaps,
+        "liveness_detail": liveness_detail,
     }

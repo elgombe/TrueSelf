@@ -18,9 +18,10 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { api, type Decision, type VerifyResponse } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { LivenessCamera, type LivenessResult } from './LivenessCamera';
 
 type Step = 0 | 1 | 2;
-const STEPS = ['ID document', 'Selfie', 'Result'];
+const STEPS = ['ID document', 'Liveness', 'Result'];
 
 function Stepper({ step }: { step: Step }) {
   return (
@@ -107,91 +108,87 @@ function IdStep({ file, onFile, onNext }: { file: File | null; onFile: (f: File 
   );
 }
 
+const HOW_IT_WORKS = [
+  'Look straight at the camera with your face in the oval',
+  'Follow the arrows: turn left, right or look up, in the order shown',
+  'Each photo is taken automatically when you hold the position',
+];
+
 function SelfieStep({
-  selfie,
-  onSelfie,
+  capture,
+  onCapture,
   onBack,
   onSubmit,
   submitting,
   error,
 }: {
-  selfie: Blob | null;
-  onSelfie: (b: Blob | null) => void;
+  capture: LivenessResult | null;
+  onCapture: (r: LivenessResult | null) => void;
   onBack: () => void;
   onSubmit: () => void;
   submitting: boolean;
   error: string | null;
 }) {
-  const videoRef = React.useRef<HTMLVideoElement>(null);
-  const streamRef = React.useRef<MediaStream | null>(null);
-  const [cameraOn, setCameraOn] = React.useState(false);
+  const [attempt, setAttempt] = React.useState(0); // bump to remount the camera with a new challenge
+  const [capturing, setCapturing] = React.useState(false);
   const [cameraError, setCameraError] = React.useState<string | null>(null);
-  const preview = React.useMemo(() => (selfie ? URL.createObjectURL(selfie) : null), [selfie]);
+  const preview = React.useMemo(() => (capture ? URL.createObjectURL(capture.selfie) : null), [capture]);
   React.useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview]);
 
-  const stop = React.useCallback(() => {
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    streamRef.current = null;
-    setCameraOn(false);
-  }, []);
-  React.useEffect(() => stop, [stop]);
-
-  const start = async () => {
+  const start = () => {
     setCameraError(null);
-    onSelfie(null);
-    try {
-      // The selfie must come from the live camera, never an uploaded file.
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } },
-        audio: false,
-      });
-      streamRef.current = stream;
-      setCameraOn(true);
-      requestAnimationFrame(() => {
-        if (videoRef.current) videoRef.current.srcObject = stream;
-      });
-    } catch {
-      setCameraError('We could not open your camera. Allow camera access in your browser and try again.');
-    }
-  };
-
-  const capture = () => {
-    const video = videoRef.current;
-    if (!video) return;
-    const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext('2d')!.drawImage(video, 0, 0);
-    canvas.toBlob((b) => {
-      onSelfie(b);
-      stop();
-    }, 'image/jpeg', 0.92);
+    onCapture(null);
+    setAttempt((a) => a + 1);
+    setCapturing(true);
   };
 
   return (
     <>
       <CardHeader>
-        <CardTitle className="text-lg">Take a selfie</CardTitle>
-        <CardDescription>Look straight at the camera with your face inside the oval. Remove glasses, hats and masks.</CardDescription>
+        <CardTitle className="text-lg">Liveness check</CardTitle>
+        <CardDescription>
+          We'll ask you to move your head in a random order to confirm you're a real person. Remove glasses, hats and
+          masks.
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className="relative aspect-[3/4] overflow-hidden rounded-xl bg-brand/95">
-          {cameraOn ? (
-            <video ref={videoRef} autoPlay playsInline muted className="size-full -scale-x-100 object-cover" />
-          ) : preview ? (
+        {capturing ? (
+          <LivenessCamera
+            key={attempt}
+            onComplete={(r) => {
+              setCapturing(false);
+              onCapture(r);
+            }}
+            onError={(msg) => {
+              setCapturing(false);
+              setCameraError(msg);
+            }}
+          />
+        ) : preview ? (
+          <div className="relative aspect-[3/4] overflow-hidden rounded-xl bg-brand">
             <img src={preview} alt="Your selfie" className="size-full -scale-x-100 object-cover" />
-          ) : (
-            <div className="flex size-full flex-col items-center justify-center gap-3 text-white/80">
-              <Camera className="size-8" />
-              <span className="text-sm">Your camera preview will appear here</span>
+            <div className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/70 to-transparent p-4 pt-10 text-sm font-medium text-white">
+              <span className="flex size-6 items-center justify-center rounded-full bg-success">
+                <Check className="size-4" />
+              </span>
+              Liveness check complete
             </div>
-          )}
-          {cameraOn ? (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <div className="aspect-[3/4] w-3/5 rounded-[50%] border-[3px] border-white/90 shadow-[0_0_0_9999px_rgba(8,20,48,0.55)]" />
-            </div>
-          ) : null}
-        </div>
+          </div>
+        ) : (
+          <div className="rounded-xl bg-muted/60 p-4">
+            <p className="mb-3 text-sm font-medium">How it works</p>
+            <ol className="space-y-2.5">
+              {HOW_IT_WORKS.map((text, i) => (
+                <li key={text} className="flex gap-3 text-sm text-muted-foreground">
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
+                    {i + 1}
+                  </span>
+                  {text}
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
         {cameraError ? (
           <Alert variant="destructive">
             <CircleAlert />
@@ -206,15 +203,18 @@ function SelfieStep({
         ) : null}
       </CardContent>
       <CardFooter className="flex-wrap gap-2">
-        <Button variant="ghost" onClick={() => { stop(); onBack(); }} disabled={submitting}>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            setCapturing(false);
+            onBack();
+          }}
+          disabled={submitting}
+        >
           Back
         </Button>
         <div className="ml-auto flex gap-2">
-          {cameraOn ? (
-            <Button onClick={capture}>
-              <Camera /> Capture
-            </Button>
-          ) : selfie ? (
+          {capturing ? null : capture ? (
             <>
               <Button variant="outline" onClick={start} disabled={submitting}>
                 <RotateCcw /> Retake
@@ -226,7 +226,7 @@ function SelfieStep({
             </>
           ) : (
             <Button onClick={start}>
-              <Camera /> Open camera
+              <Camera /> {cameraError ? 'Try again' : 'Start liveness check'}
             </Button>
           )}
         </div>
@@ -294,18 +294,20 @@ function ResultStep({ result, onRestart }: { result: VerifyResponse; onRestart: 
 export default function VerifyFlow() {
   const [step, setStep] = React.useState<Step>(0);
   const [idFile, setIdFile] = React.useState<File | null>(null);
-  const [selfie, setSelfie] = React.useState<Blob | null>(null);
+  const [capture, setCapture] = React.useState<LivenessResult | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [result, setResult] = React.useState<VerifyResponse | null>(null);
 
   const submit = async () => {
-    if (!idFile || !selfie) return;
+    if (!idFile || !capture) return;
     setSubmitting(true);
     setError(null);
     const form = new FormData();
     form.append('id_document', idFile);
-    form.append('selfie', selfie, 'selfie.jpg');
+    form.append('selfie', capture.selfie, 'selfie.jpg');
+    form.append('challenge_id', capture.challengeId);
+    capture.frames.forEach((f, i) => form.append('frames', f, `${i + 1}_${capture.steps[i]}.jpg`));
     try {
       setResult(await api<VerifyResponse>('/verify', { method: 'POST', body: form }));
       setStep(2);
@@ -318,7 +320,7 @@ export default function VerifyFlow() {
 
   const restart = () => {
     setIdFile(null);
-    setSelfie(null);
+    setCapture(null);
     setResult(null);
     setError(null);
     setStep(0);
@@ -332,8 +334,8 @@ export default function VerifyFlow() {
           <IdStep file={idFile} onFile={setIdFile} onNext={() => setStep(1)} />
         ) : step === 1 ? (
           <SelfieStep
-            selfie={selfie}
-            onSelfie={setSelfie}
+            capture={capture}
+            onCapture={setCapture}
             onBack={() => setStep(0)}
             onSubmit={submit}
             submitting={submitting}

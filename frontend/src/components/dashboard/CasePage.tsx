@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { ArrowLeft, Check, CircleAlert, Flame, Loader2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUp, Check, CircleAlert, Flame, Loader2, ScanFace, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
-import { api, fileUrl, type CheckName, type Thresholds, type Verification } from '@/lib/api';
+import { api, fileUrl, type CheckName, type LivenessStep, type Thresholds, type Verification } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { REVIEWED_EVENT, Shell } from './Shell';
 import { CHECK_LABEL, DecisionBadge, formatDate, RESULT_STYLE, shortId } from '../status';
@@ -58,7 +58,8 @@ function ChecksCard({ v, thresholds }: { v: Verification; thresholds: Thresholds
       </CardHeader>
       <CardContent className="space-y-5">
         {(['liveness', 'deepfake', 'match'] as CheckName[]).map((k) => {
-          const reason = v.reasons.find((r) => r.check === k);
+          const checkReasons = v.reasons.filter((r) => r.check === k);
+          const reason = checkReasons[0];
           const style = RESULT_STYLE[reason?.result ?? 'unavailable'];
           const score = v.scores[k];
           return (
@@ -76,7 +77,11 @@ function ChecksCard({ v, thresholds }: { v: Verification; thresholds: Thresholds
                 </div>
               </div>
               <ScoreBar check={k} score={score} t={thresholds?.[k]} />
-              {reason ? <p className="mt-1.5 text-sm text-muted-foreground">{reason.message}</p> : null}
+              {checkReasons.map((r, i) => (
+                <p key={i} className={cn('mt-1.5 text-sm', i === 0 ? 'text-muted-foreground' : style.className)}>
+                  {r.message}
+                </p>
+              ))}
             </div>
           );
         })}
@@ -92,6 +97,69 @@ function ChecksCard({ v, thresholds }: { v: Verification; thresholds: Thresholds
             </AlertDescription>
           </Alert>
         ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+const STEP_LABEL: Record<LivenessStep['action'], { label: string; icon: React.ElementType; measure: string }> = {
+  straight: { label: 'Look straight', icon: ScanFace, measure: 'yaw' },
+  left: { label: 'Turn left', icon: ArrowLeft, measure: 'yaw' },
+  right: { label: 'Turn right', icon: ArrowRight, measure: 'yaw' },
+  up: { label: 'Look up', icon: ArrowUp, measure: 'pitch drop' },
+};
+
+function LivenessCard({ detail }: { detail: NonNullable<Verification['liveness_detail']> }) {
+  const passed = detail.steps.filter((s) => s.passed).length;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Head-movement challenge</CardTitle>
+        <CardDescription>
+          Random sequence issued by the server; each frame re-checked for direction and identity.{' '}
+          <span className="font-medium text-foreground">
+            {passed} of {detail.steps.length} passed
+          </span>
+          .
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {detail.steps.map((s, i) => {
+            const meta = STEP_LABEL[s.action];
+            return (
+              <figure key={i} className="space-y-1.5">
+                <div className="relative overflow-hidden rounded-lg bg-muted ring-1 ring-foreground/10">
+                  {s.file ? (
+                    <a href={fileUrl('uploads', s.file)} target="_blank" rel="noreferrer">
+                      <img src={fileUrl('uploads', s.file)} alt={meta.label} className="aspect-[3/4] w-full object-cover" />
+                    </a>
+                  ) : (
+                    <div className="aspect-[3/4]" />
+                  )}
+                  <span
+                    className={cn(
+                      'absolute top-2 right-2 flex size-6 items-center justify-center rounded-full text-white shadow',
+                      s.passed ? 'bg-success' : 'bg-destructive',
+                    )}
+                  >
+                    {s.passed ? <Check className="size-4" /> : <X className="size-4" />}
+                  </span>
+                </div>
+                <figcaption className="text-xs">
+                  <div className="flex items-center gap-1 font-medium">
+                    <meta.icon className="size-3.5" /> {i === 0 ? meta.label : `${i}. ${meta.label}`}
+                  </div>
+                  <div className="text-muted-foreground tabular-nums">
+                    {s.measure != null ? `${meta.measure} ${s.measure.toFixed(2)}` : '—'}
+                    {s.similarity != null ? ` · same person ${s.similarity.toFixed(2)}` : ''}
+                  </div>
+                  {s.problem ? <div className="text-destructive">{s.problem}</div> : null}
+                </figcaption>
+              </figure>
+            );
+          })}
+        </div>
       </CardContent>
     </Card>
   );
@@ -293,6 +361,7 @@ export default function CasePage() {
         <div className="grid items-start gap-6 lg:grid-cols-3">
           <div className="space-y-6 lg:col-span-2">
             <ChecksCard v={v} thresholds={thresholds} />
+            {v.liveness_detail?.steps.length ? <LivenessCard detail={v.liveness_detail} /> : null}
             <ImagesCard v={v} />
           </div>
           <div className="space-y-6 lg:sticky lg:top-20">

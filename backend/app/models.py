@@ -27,6 +27,8 @@ class Verification(db.Model):
     decision = db.Column(db.String(10), nullable=False)  # approve | reject | refer
     reasons = db.Column(db.JSON, default=list)
     heatmaps = db.Column(db.JSON, default=dict)  # {"liveness": "file.png", ...}
+    # Head-movement challenge: {"steps": [{action, passed, measure, similarity, problem, file}], ...}
+    liveness_detail = db.Column(db.JSON)
 
     # Manual review by a compliance officer
     reviewer_decision = db.Column(db.String(10))  # approve | reject
@@ -58,6 +60,7 @@ class Verification(db.Model):
             "decision": self.decision,
             "reasons": self.reasons or [],
             "heatmaps": self.heatmaps or {},
+            "liveness_detail": self.liveness_detail,
             "status": self.status,
             "final_decision": self.final_decision,
             "review": {
@@ -66,3 +69,37 @@ class Verification(db.Model):
                 "reviewed_at": self.reviewed_at.isoformat() if self.reviewed_at else None,
             },
         }
+
+
+class LivenessChallenge(db.Model):
+    """A one-time, short-lived head-movement sequence issued to the browser."""
+
+    TTL_SECONDS = 180
+
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    created_at = db.Column(db.DateTime(timezone=True), default=_now)
+    steps = db.Column(db.JSON, nullable=False)
+    used = db.Column(db.Boolean, default=False, nullable=False)
+
+    def is_expired(self):
+        created = self.created_at
+        if created.tzinfo is None:  # SQLite drops the timezone
+            created = created.replace(tzinfo=timezone.utc)
+        return (_now() - created).total_seconds() > self.TTL_SECONDS
+
+
+def add_missing_columns():
+    """Tiny dev migration: add new nullable columns to existing SQLite tables.
+
+    db.create_all() creates new tables but never alters existing ones.
+    """
+    inspector = db.inspect(db.engine)
+    with db.engine.begin() as conn:
+        for table in db.metadata.sorted_tables:
+            if not inspector.has_table(table.name):
+                continue
+            existing = {c["name"] for c in inspector.get_columns(table.name)}
+            for column in table.columns:
+                if column.name not in existing and column.nullable:
+                    ddl = column.type.compile(db.engine.dialect)
+                    conn.execute(db.text(f'ALTER TABLE {table.name} ADD COLUMN "{column.name}" {ddl}'))

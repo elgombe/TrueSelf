@@ -26,4 +26,7 @@ The camera only works on `localhost` or HTTPS. To test from a phone, expose the 
 ## Status
 
 - **Face detection + matching:** working, using insightface `buffalo_l` (SCRFD detector + ArcFace ResNet-50). The weights (~280 MB) download into `backend/weights/insightface/` the first time the pipeline runs. insightface's pretrained models are licensed for non-commercial research use only.
-- **Liveness and deepfake:** stubs in `backend/app/pipeline/models.py`. Until trained weights are added they report "not available", so cases are referred to manual review (a clear face mismatch is still rejected).
+- **Liveness (active):** working. The server issues a random head-movement sequence (left / right / up); the browser guides the customer with MediaPipe Face Landmarker and auto-captures a frame per movement; the server re-checks every frame for direction, a single face and the same person (`backend/app/pipeline/active_liveness.py`). Challenges are one-time and expire after 3 minutes.
+- **Liveness (passive anti-spoofing) and deepfake:** stubs in `backend/app/pipeline/models.py`. Until trained weights are added the deepfake check reports "not available", so cases are referred to manual review (a clear face mismatch or failed challenge is still rejected).
+
+`npm install` in `frontend/` also copies MediaPipe's WASM runtime into `public/mediapipe/` and downloads the face landmarker model (~3.7 MB, from Google's MediaPipe model storage) so the customer's browser only loads them from this site.

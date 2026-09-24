@@ -15,6 +15,7 @@ import numpy as np
 class DetectedFace:
     bbox: tuple  # (x1, y1, x2, y2) in image pixels
     det_score: float
+    kps: np.ndarray  # 5 keypoints (x, y): left eye, right eye, nose, mouth left, mouth right
     embedding: np.ndarray  # L2-normalised ArcFace embedding (512,)
 
 
@@ -38,6 +39,7 @@ class FaceAnalyzer:
             DetectedFace(
                 bbox=tuple(float(v) for v in f.bbox),
                 det_score=float(f.det_score),
+                kps=np.asarray(f.kps, dtype=float),
                 embedding=f.normed_embedding,
             )
             for f in faces

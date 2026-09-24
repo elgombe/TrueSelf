@@ -2,7 +2,7 @@ from flask import Flask
 from flask_cors import CORS
 
 from .config import Config
-from .models import db
+from .models import add_missing_columns, db
 
 
 def create_app(config_class=Config):
@@ -21,5 +21,6 @@ def create_app(config_class=Config):
 
     with app.app_context():
         db.create_all()
+        add_missing_columns()
 
     return app

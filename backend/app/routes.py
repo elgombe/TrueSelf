@@ -4,8 +4,9 @@ from datetime import datetime, timezone
 from flask import Blueprint, abort, current_app, jsonify, request, send_from_directory
 from PIL import Image, UnidentifiedImageError
 
-from .models import Verification, db
+from .models import LivenessChallenge, Verification, db
 from .pipeline import run_pipeline
+from .pipeline.active_liveness import new_challenge
 
 api = Blueprint("api", __name__)
 
@@ -42,17 +43,50 @@ def settings():
     return {"thresholds": current_app.config["THRESHOLDS"]}
 
 
+@api.post("/liveness/challenge")
+def create_challenge():
+    """Issue a random, one-time head-movement sequence for the selfie capture."""
+    challenge = LivenessChallenge(steps=new_challenge())
+    db.session.add(challenge)
+    db.session.commit()
+    return jsonify(id=challenge.id, steps=challenge.steps, expires_in=LivenessChallenge.TTL_SECONDS), 201
+
+
+def _claim_challenge(challenge_id):
+    """Mark a challenge used; reject unknown, expired or replayed ones."""
+    challenge = db.session.get(LivenessChallenge, challenge_id)
+    if challenge is None or challenge.used:
+        abort(400, description="This liveness check is not valid any more. Please take your selfie again.")
+    if challenge.is_expired():
+        abort(400, description="The liveness check timed out. Please take your selfie again.")
+    challenge.used = True
+    db.session.commit()
+    return challenge
+
+
 @api.post("/verify")
 def verify():
-    """Customer submits a selfie and an ID document image."""
+    """Customer submits a selfie, an ID document image and, if a head-movement
+    challenge was issued, its challenge_id plus one frame per step ("frames")."""
     selfie = request.files.get("selfie")
     id_doc = request.files.get("id_document")
     if not selfie or not id_doc:
         abort(400, description="Both 'selfie' and 'id_document' files are required.")
 
+    challenge = None
+    frame_uploads = request.files.getlist("frames")
+    if request.form.get("challenge_id"):
+        challenge = _claim_challenge(request.form["challenge_id"])
+        if len(frame_uploads) != len(challenge.steps):
+            abort(400, description="Missing head-movement frames. Please take your selfie again.")
+
     vid = str(uuid.uuid4())
     selfie_file = _save_upload(selfie, vid, "selfie")
     id_file = _save_upload(id_doc, vid, "id")
+    frame_files = [
+        _save_upload(f, vid, f"live{i + 1}_{action}")
+        for i, (f, action) in enumerate(zip(frame_uploads, challenge.steps if challenge else []))
+    ]
 
     storage = current_app.config["STORAGE_DIR"]
     result = run_pipeline(
@@ -62,6 +96,8 @@ def verify():
         thresholds=current_app.config["THRESHOLDS"],
         weights_dir=current_app.config["WEIGHTS_DIR"],
         heatmap_dir=storage / "heatmaps",
+        challenge_steps=challenge.steps if challenge else None,
+        frame_paths=[storage / "uploads" / f for f in frame_files],
     )
 
     v = Verification(
@@ -75,6 +111,7 @@ def verify():
         decision=result["decision"],
         reasons=result["reasons"],
         heatmaps=result["heatmaps"],
+        liveness_detail=result["liveness_detail"],
     )
     db.session.add(v)
     db.session.commit()

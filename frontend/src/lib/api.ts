@@ -5,6 +5,15 @@ export type Status = 'auto' | 'pending_review' | 'reviewed';
 export type CheckName = 'liveness' | 'deepfake' | 'match';
 export type CheckResult = 'pass' | 'fail' | 'borderline' | 'unavailable';
 
+export type LivenessStep = {
+  action: 'straight' | 'left' | 'right' | 'up';
+  passed: boolean;
+  measure: number | null; // yaw ratio (straight/left/right) or pitch drop (up)
+  similarity: number | null; // ArcFace similarity to the selfie
+  problem: string | null;
+  file?: string;
+};
+
 export type Verification = {
   id: string;
   created_at: string;
@@ -15,6 +24,7 @@ export type Verification = {
   decision: Decision;
   reasons: { check: CheckName | 'quality'; result: CheckResult; message: string }[];
   heatmaps: Partial<Record<'liveness' | 'deepfake', string>>;
+  liveness_detail: { score: number; steps: LivenessStep[]; messages: string[] } | null;
   status: Status;
   final_decision: Decision;
   review: { decision: Decision | null; notes: string | null; reviewed_at: string | null };

@@ -23,22 +23,6 @@ class LivenessModel:
         raise NotImplementedError
 
 
-class DeepfakeModel:
-    """Stage 2: face-swap / AI-generated face detection.
-
-    TODO: pretrained CNN backbone (e.g. EfficientNet / Xception) fine-tuned on
-    FaceForensics++ and tested cross-dataset on Celeb-DF. Output P(fake).
-    """
-
-    def __init__(self, weights_path=None):
-        self.model = None
-
-    def predict(self, face):
-        if self.model is None or face is None:
-            return {"score": None, "cam": None}
-        raise NotImplementedError
-
-
 class FaceMatcher:
     """Stage 3: selfie vs ID portrait with pretrained ArcFace.
 

@@ -16,17 +16,17 @@ class DetectedFace:
     bbox: tuple  # (x1, y1, x2, y2) in image pixels
     det_score: float
     kps: np.ndarray  # 5 keypoints (x, y): left eye, right eye, nose, mouth left, mouth right
-    embedding: np.ndarray  # L2-normalised ArcFace embedding (512,)
+    embedding: np.ndarray | None  # L2-normalised ArcFace embedding (512,); None if detection-only
 
 
 class FaceAnalyzer:
-    def __init__(self, model_root, det_size=(640, 640)):
+    def __init__(self, model_root, det_size=(640, 640), recognition=True):
         from insightface.app import FaceAnalysis
 
         self.app = FaceAnalysis(
             name="buffalo_l",
             root=str(model_root),
-            allowed_modules=["detection", "recognition"],
+            allowed_modules=["detection", "recognition"] if recognition else ["detection"],
         )
         self.app.prepare(ctx_id=-1, det_size=det_size)  # ctx_id=-1: CPU
 
@@ -40,7 +40,8 @@ class FaceAnalyzer:
                 bbox=tuple(float(v) for v in f.bbox),
                 det_score=float(f.det_score),
                 kps=np.asarray(f.kps, dtype=float),
-                embedding=f.normed_embedding,
+                # normed_embedding is a property; absent in detection-only mode
+                embedding=f.normed_embedding if f.get("embedding") is not None else None,
             )
             for f in faces
         ]

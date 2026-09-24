@@ -1,0 +1,83 @@
+# TrueSelf deepfake detector (Objective 2)
+
+Training and evaluation for the deepfake check. The backend loads the resulting
+checkpoint (`backend/weights/deepfake.pt`) directly; until it exists the
+deepfake check reports "not available" and every case is referred.
+
+Run everything from the repository root in a Python environment with **CUDA
+PyTorch**, timm, scikit-learn, insightface and the backend's requirements. On
+this machine that is the Anaconda base environment (PyTorch 2.6 + CUDA 12.4,
+RTX 3050) plus `pip install timm`:
+
+    conda activate base
+    python ml/train.py ...
+
+The backend's own `.venv` has the small CPU-only PyTorch build, which is all
+inference needs; training there would run on the CPU.
+
+## 1. Get the datasets
+
+Both require a short access request; use them under their licence terms.
+
+| Dataset | Use | How to get it |
+|---|---|---|
+| FaceForensics++ | train / val / in-dataset test | Fill in the form at <https://github.com/ondyari/FaceForensics>; you receive a download script. Download `original` + `Deepfakes`, `Face2Face`, `FaceSwap`, `NeuralTextures` at `c23` (and `c40` for the robustness study), plus the `splits/` folder from the repo. |
+| Celeb-DF v2 | cross-dataset test (never trained on) | Request at <https://github.com/yuezunli/celeb-deepfakeforensics>. |
+
+Optional: put your own videos or images in `real/` and `fake/` sub-folders
+(for example locally recruited, consenting participants) and extract them with
+`folder` mode for the skin-tone audit.
+
+## 2. Extract face crops
+
+    python ml/extract_faces.py ffpp    --root D:/FaceForensics --splits D:/FaceForensics/splits
+    python ml/extract_faces.py celebdf --root D:/Celeb-DF-v2
+    python ml/extract_faces.py folder  --root D:/local_faces --name local --split test
+
+32 frames per video by default (`--frames`). Crops go to `ml/data/crops/` and
+rows to `ml/data/manifest.csv`. FF++ uses the official video-level splits, so no
+video's frames appear in more than one split. Re-running resumes.
+
+## 3. Train
+
+    python ml/train.py --train-datasets ffpp --epochs 8
+
+EfficientNet-B0 (ImageNet-pretrained) by default: small enough for CPU
+inference on a commodity server. Any timm model works, e.g.
+`--arch tf_efficientnet_b4.ns_jft_in1k --batch-size 16` or `--arch legacy_xception`
+(the FF++ paper baseline). On an RTX 3050 (6 GB) B0 trains at batch 64 with
+mixed precision.
+
+Every batch gets random JPEG compression (q 30–95), downscaling (0.25–0.8×) and
+blur, mimicking entry-level phone cameras and slow networks (research question 3).
+The epoch with the best **video-level AUC on val** is saved, with its val EER
+threshold, to `backend/weights/deepfake.pt`.
+
+## 4. Evaluate
+
+    python ml/evaluate.py --datasets ffpp celebdf --robustness
+    python ml/evaluate.py --datasets local --groups ml/data/skin_tone.csv
+
+Writes `ml/reports/<timestamp>/report.md` (+ `.json`) with:
+
+- **In- vs cross-dataset** (RQ2): video/frame AUC, EER, accuracy, and at the
+  operating threshold the rate of **fakes accepted** and **real faces rejected**
+  (the deepfake analogues of APCER and BPCER).
+- **Robustness sweep** (RQ3): video AUC under JPEG 90/70/50/30, downscaling
+  0.5×/0.25×, blur, and downscale+JPEG.
+- **Per group** (RQ4): with `--groups` (CSV `dataset,video_id,group`, e.g. Monk
+  Skin Tone scale bins you annotate), the same metrics per group. Compare
+  *reals rejected* across groups: that is genuine customers being turned away.
+
+Use the report's operating point to set the deepfake thresholds in
+`backend/app/config.py`.
+
+## Smoke test (no datasets needed)
+
+Checks the whole chain with a synthetic toy dataset (crude face pastes). The
+resulting model is meaningless; do not deploy it.
+
+    python ml/make_smoke_dataset.py
+    python ml/extract_faces.py folder --root ml/data/smoke_src --name smoke --split auto
+    python ml/train.py --train-datasets smoke --epochs 2 --out ml/data/smoke.pt
+    python ml/evaluate.py --ckpt ml/data/smoke.pt --datasets smoke --robustness

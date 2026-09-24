@@ -13,3 +13,9 @@ frontend/dist/
 frontend/.astro/
 .env
 frontend/public/mediapipe/
+
+# ML data, reports and checkpoints
+ml/data/
+ml/reports/
+*.pt
+*.history.json

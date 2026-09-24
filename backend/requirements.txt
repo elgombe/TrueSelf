@@ -5,9 +5,12 @@ pillow>=10.0
 numpy
 insightface>=2.0
 onnxruntime
+# Inference only needs the CPU build (~120 MB):
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+# Training (ml/) needs a CUDA build; see ml/README.md.
+torch
+torchvision
+timm
 
-# Add when the models are implemented:
-# torch
-# torchvision
-# timm
-# grad-cam
+# Training / evaluation only (ml/)
+scikit-learn

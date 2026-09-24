@@ -2,9 +2,10 @@
 
 from .active_liveness import verify_challenge
 from .decision import decide
+from .deepfake import DeepfakeModel
 from .explain import save_heatmap_overlay
 from .faces import FaceAnalyzer
-from .models import DeepfakeModel, FaceMatcher, LivenessModel
+from .models import FaceMatcher, LivenessModel
 from .preprocess import crop_face, face_issues, load_image, quality_check
 
 _models = {}
@@ -61,14 +62,16 @@ def run_pipeline(
     liveness_scores = [s for s in (liveness["score"],) if s is not None]
     if liveness_detail:
         liveness_scores.append(liveness_detail["score"])
-    deepfake = models["deepfake"].predict(selfie_crop)
+    deepfake = models["deepfake"].predict(selfie, selfie_det)
     match = models["match"].compare(selfie_det, id_det)
 
     heatmaps = {}
     for name, result in (("liveness", liveness), ("deepfake", deepfake)):
         if result.get("cam") is not None:
             filename = f"{verification_id}_{name}.png"
-            save_heatmap_overlay(selfie_crop, result["cam"], heatmap_dir / filename)
+            # Overlay on the exact crop the model saw, so the map lines up.
+            base = result["crop"] if result.get("crop") is not None else selfie_crop
+            save_heatmap_overlay(base, result["cam"], heatmap_dir / filename)
             heatmaps[name] = filename
 
     scores = {

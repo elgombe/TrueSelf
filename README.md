@@ -25,4 +25,5 @@ The camera only works on `localhost` or HTTPS. To test from a phone, expose the 
 
 ## Status
 
-The model classes in `backend/app/pipeline/models.py` are stubs. Until trained weights are added, every check reports "not available" and every case is referred to manual review.
+- **Face detection + matching:** working, using insightface `buffalo_l` (SCRFD detector + ArcFace ResNet-50). The weights (~280 MB) download into `backend/weights/insightface/` the first time the pipeline runs. insightface's pretrained models are licensed for non-commercial research use only.
+- **Liveness and deepfake:** stubs in `backend/app/pipeline/models.py`. Until trained weights are added they report "not available", so cases are referred to manual review (a clear face mismatch is still rejected).

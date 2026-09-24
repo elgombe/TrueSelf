@@ -2,12 +2,12 @@ flask>=3.0
 flask-cors>=5.0
 flask-sqlalchemy>=3.1
 pillow>=10.0
+numpy
+insightface>=2.0
+onnxruntime
 
 # Add when the models are implemented:
 # torch
 # torchvision
 # timm
-# insightface
-# onnxruntime
-# facenet-pytorch
 # grad-cam

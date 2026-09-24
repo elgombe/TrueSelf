@@ -4,6 +4,8 @@ A score of None means the model is not available; the decision engine then
 refers the case to manual review instead of guessing.
 """
 
+import numpy as np
+
 
 class LivenessModel:
     """Stage 1: presentation-attack detection (print / replay / mask).
@@ -16,7 +18,7 @@ class LivenessModel:
         self.model = None  # load torch weights from weights_path here
 
     def predict(self, face):
-        if self.model is None:
+        if self.model is None or face is None:
             return {"score": None, "cam": None}
         raise NotImplementedError
 
@@ -32,7 +34,7 @@ class DeepfakeModel:
         self.model = None
 
     def predict(self, face):
-        if self.model is None:
+        if self.model is None or face is None:
             return {"score": None, "cam": None}
         raise NotImplementedError
 
@@ -40,13 +42,11 @@ class DeepfakeModel:
 class FaceMatcher:
     """Stage 3: selfie vs ID portrait with pretrained ArcFace.
 
-    TODO: insightface ArcFace embeddings; score = cosine similarity.
+    Takes DetectedFace objects (see faces.py); score = cosine similarity of
+    their L2-normalised embeddings, in [-1, 1].
     """
 
-    def __init__(self):
-        self.model = None
-
     def compare(self, selfie_face, id_face):
-        if self.model is None:
+        if selfie_face is None or id_face is None:
             return {"score": None}
-        raise NotImplementedError
+        return {"score": float(np.dot(selfie_face.embedding, id_face.embedding))}

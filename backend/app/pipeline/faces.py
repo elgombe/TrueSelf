@@ -1,0 +1,44 @@
+"""Face detection and ArcFace embeddings via insightface (buffalo_l pack).
+
+buffalo_l bundles SCRFD (detection + 5 landmarks) and ArcFace ResNet-50
+(recognition). Weights download on first use into `model_root`.
+Note: insightface's pretrained models are licensed for non-commercial
+research use only.
+"""
+
+from dataclasses import dataclass
+
+import numpy as np
+
+
+@dataclass
+class DetectedFace:
+    bbox: tuple  # (x1, y1, x2, y2) in image pixels
+    det_score: float
+    embedding: np.ndarray  # L2-normalised ArcFace embedding (512,)
+
+
+class FaceAnalyzer:
+    def __init__(self, model_root, det_size=(640, 640)):
+        from insightface.app import FaceAnalysis
+
+        self.app = FaceAnalysis(
+            name="buffalo_l",
+            root=str(model_root),
+            allowed_modules=["detection", "recognition"],
+        )
+        self.app.prepare(ctx_id=-1, det_size=det_size)  # ctx_id=-1: CPU
+
+    def detect(self, img):
+        """Return all faces in a PIL RGB image, largest first."""
+        bgr = np.asarray(img)[:, :, ::-1]  # insightface expects OpenCV BGR
+        faces = self.app.get(bgr)
+        faces.sort(key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]), reverse=True)
+        return [
+            DetectedFace(
+                bbox=tuple(float(v) for v in f.bbox),
+                det_score=float(f.det_score),
+                embedding=f.normed_embedding,
+            )
+            for f in faces
+        ]

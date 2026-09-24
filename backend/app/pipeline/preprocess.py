@@ -18,7 +18,8 @@ def quality_check(img, label):
     if min(w, h) < MIN_FACE_SIDE:
         issues.append(f"The {label} image is too low-resolution ({w}x{h}).")
 
-    edges = img.convert("L").filter(ImageFilter.FIND_EDGES)
+    # FIND_EDGES leaves the 1px border unfiltered, which inflates the variance
+    edges = img.convert("L").filter(ImageFilter.FIND_EDGES).crop((1, 1, w - 1, h - 1))
     if ImageStat.Stat(edges).var[0] < MIN_SHARPNESS:
         issues.append(f"The {label} image appears blurred.")
 
@@ -30,22 +31,25 @@ def quality_check(img, label):
     return issues
 
 
-def detect_face(img):
-    """Crop the main face from a selfie.
-
-    TODO: replace with a real detector (RetinaFace / MTCNN via facenet-pytorch
-    or insightface). For now returns a centred square crop.
-    """
+def crop_face(img, bbox, margin=0.25):
+    """Square crop around a detected face bbox, padded by `margin` on each side."""
+    x1, y1, x2, y2 = bbox
+    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+    half = max(x2 - x1, y2 - y1) * (1 + 2 * margin) / 2
     w, h = img.size
-    side = min(w, h)
-    left, top = (w - side) // 2, (h - side) // 2
-    return img.crop((left, top, left + side, top + side))
+    box = (
+        max(0, int(cx - half)),
+        max(0, int(cy - half)),
+        min(w, int(cx + half)),
+        min(h, int(cy + half)),
+    )
+    return img.crop(box)
 
 
-def extract_id_portrait(img):
-    """Crop the portrait from an ID document image.
-
-    TODO: detect the document, rectify it, then run face detection on the
-    portrait region (MIDV-2020 mock IDs). For now reuses detect_face.
-    """
-    return detect_face(img)
+def face_issues(faces, label):
+    """Plain-language problems with the faces found in an image."""
+    if not faces:
+        return [f"No face was found in the {label} image."]
+    if label == "selfie" and len(faces) > 1:
+        return ["More than one face is visible in the selfie."]
+    return []

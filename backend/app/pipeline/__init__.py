@@ -2,14 +2,16 @@
 
 from .decision import decide
 from .explain import save_heatmap_overlay
+from .faces import FaceAnalyzer
 from .models import DeepfakeModel, FaceMatcher, LivenessModel
-from .preprocess import detect_face, extract_id_portrait, load_image, quality_check
+from .preprocess import crop_face, face_issues, load_image, quality_check
 
 _models = {}
 
 
 def _get_models(weights_dir):
     if not _models:
+        _models["faces"] = FaceAnalyzer(weights_dir / "insightface")
         _models["liveness"] = LivenessModel(weights_dir / "liveness.pt")
         _models["deepfake"] = DeepfakeModel(weights_dir / "deepfake.pt")
         _models["match"] = FaceMatcher()
@@ -23,18 +25,25 @@ def run_pipeline(selfie_path, id_path, *, verification_id, thresholds, weights_d
     id_img = load_image(id_path)
     quality_issues = quality_check(selfie, "selfie") + quality_check(id_img, "ID document")
 
-    selfie_face = detect_face(selfie)
-    id_face = extract_id_portrait(id_img)
+    # Largest face in each image. On the ID this is the portrait.
+    # TODO: rectify the document first for skewed ID photos (MIDV-2020).
+    selfie_faces = models["faces"].detect(selfie)
+    id_faces = models["faces"].detect(id_img)
+    quality_issues += face_issues(selfie_faces, "selfie") + face_issues(id_faces, "ID document")
 
-    liveness = models["liveness"].predict(selfie_face)
-    deepfake = models["deepfake"].predict(selfie_face)
-    match = models["match"].compare(selfie_face, id_face)
+    selfie_det = selfie_faces[0] if selfie_faces else None
+    id_det = id_faces[0] if id_faces else None
+    selfie_crop = crop_face(selfie, selfie_det.bbox) if selfie_det else None
+
+    liveness = models["liveness"].predict(selfie_crop)
+    deepfake = models["deepfake"].predict(selfie_crop)
+    match = models["match"].compare(selfie_det, id_det)
 
     heatmaps = {}
     for name, result in (("liveness", liveness), ("deepfake", deepfake)):
         if result.get("cam") is not None:
             filename = f"{verification_id}_{name}.png"
-            save_heatmap_overlay(selfie_face, result["cam"], heatmap_dir / filename)
+            save_heatmap_overlay(selfie_crop, result["cam"], heatmap_dir / filename)
             heatmaps[name] = filename
 
     scores = {

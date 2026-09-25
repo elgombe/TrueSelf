@@ -14,14 +14,22 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from .preprocess import crop_face
 
 FORMAT = "trueself-deepfake/1"
 
 
 def prepare_face(img, bbox, margin, resize):
-    """Square face crop with `margin` padding, resized to `resize` px."""
-    return crop_face(img, bbox, margin=margin).resize((resize, resize), Image.BICUBIC)
+    """Square face crop with `margin` padding, resized to `resize` px.
+
+    Parts of the square outside the image are padded with black (PIL does this
+    for out-of-bounds crops) rather than clipped, so faces near the edge, or
+    already tightly cropped datasets, are never stretched out of shape.
+    """
+    x1, y1, x2, y2 = bbox
+    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+    half = max(x2 - x1, y2 - y1) * (1 + 2 * margin) / 2
+    box = tuple(int(round(v)) for v in (cx - half, cy - half, cx + half, cy + half))
+    return img.crop(box).resize((resize, resize), Image.BICUBIC)
 
 
 def center_crop(img, size):

@@ -2,6 +2,7 @@
 
 import csv
 import io
+import os
 import random
 import sys
 from pathlib import Path
@@ -14,7 +15,9 @@ sys.path.insert(0, str(ROOT / "backend"))  # reuse the backend's face cropping
 
 from app.pipeline.deepfake import FORMAT, center_crop, prepare_face  # noqa: E402
 
-DATA_DIR = ROOT / "ml" / "data"
+# Crops + manifest. Set TRUESELF_ML_DATA to keep them outside a synced folder
+# (e.g. OneDrive), since extraction writes tens of thousands of files.
+DATA_DIR = Path(os.environ.get("TRUESELF_ML_DATA", ROOT / "ml" / "data"))
 DEFAULT_CKPT = ROOT / "backend" / "weights" / "deepfake.pt"
 
 # Crop geometry baked into every checkpoint (and so used at inference).

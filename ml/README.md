@@ -24,6 +24,13 @@ Both require a short access request; use them under their licence terms.
 | FaceForensics++ | train / val / in-dataset test | Fill in the form at <https://github.com/ondyari/FaceForensics>; you receive a download script. Download `original` + `Deepfakes`, `Face2Face`, `FaceSwap`, `NeuralTextures` at `c23` (and `c40` for the robustness study), plus the `splits/` folder from the repo. |
 | Celeb-DF v2 | cross-dataset test (never trained on) | Request at <https://github.com/yuezunli/celeb-deepfakeforensics>. |
 
+Openly downloadable alternatives (no request form), used for the first model:
+
+| Dataset | What | Get it |
+|---|---|---|
+| 140k Real and Fake Faces | 70k real (FFHQ) + 70k StyleGAN faces, with train/valid/test splits | Kaggle `xhlulu/140k-real-and-fake-faces` (4.0 GB) |
+| OpenForensics | Multi-face photos, real/fake label per face (face swaps) | Zenodo record 5528418, CC BY 4.0; e.g. `Train_part_5.zip` + `Train_poly.json`, `Val.zip` + `Val_poly.json` (5.75 GB) |
+
 Optional: put your own videos or images in `real/` and `fake/` sub-folders
 (for example locally recruited, consenting participants) and extract them with
 `folder` mode for the skin-tone audit.
@@ -33,6 +40,13 @@ Optional: put your own videos or images in `real/` and `fake/` sub-folders
     python ml/extract_faces.py ffpp    --root D:/FaceForensics --splits D:/FaceForensics/splits
     python ml/extract_faces.py celebdf --root D:/Celeb-DF-v2
     python ml/extract_faces.py folder  --root D:/local_faces --name local --split test
+
+    python ml/extract_faces.py folder --root C:/TrueSelfData/raw/140k/real_vs_fake/real-vs-fake --name stylegan --max-per-class 5000
+    python ml/extract_faces.py openforensics --root C:/TrueSelfData/raw/openforensics/Train --annotations C:/TrueSelfData/raw/openforensics/Train_poly.json --split train
+    python ml/extract_faces.py openforensics --root C:/TrueSelfData/raw/openforensics/Val --annotations C:/TrueSelfData/raw/openforensics/Val_poly.json --split val/test
+
+Keep data outside OneDrive or other synced folders: set
+`TRUESELF_ML_DATA=C:\TrueSelfData\ml-data` so crops and the manifest go there.
 
 32 frames per video by default (`--frames`). Crops go to `ml/data/crops/` and
 rows to `ml/data/manifest.csv`. FF++ uses the official video-level splits, so no
@@ -81,3 +95,20 @@ resulting model is meaningless; do not deploy it.
     python ml/extract_faces.py folder --root ml/data/smoke_src --name smoke --split auto
     python ml/train.py --train-datasets smoke --epochs 2 --out ml/data/smoke.pt
     python ml/evaluate.py --ckpt ml/data/smoke.pt --datasets smoke --robustness
+
+## Results so far (2026-09-25)
+
+EfficientNet-B0, 8 epochs on an RTX 3050, test-set AUC (1.0 perfect, 0.5 chance):
+
+| Trained on ↓ / tested on → | OpenForensics (face swaps) | 140k (StyleGAN faces) |
+|---|---|---|
+| **Both (deployed)** | **0.994** | **0.991** |
+| OpenForensics only | 0.995 | 0.479 |
+| 140k only | 0.485 | 0.988 |
+
+Single-source detectors are at chance on the other forgery type; training on
+both fixes it for these two (RQ2). Deployed model under degradation (RQ3):
+JPEG q30 0.985 / 0.962, quarter resolution 0.972 / 0.936. Thresholds in
+`backend/app/config.py` come from its validation set (1% fakes approved, 1% reals
+rejected); on test: 0.9% / 0.8%, 12% referred. Not yet evaluated: FF++,
+Celeb-DF, real phone selfies, and per-skin-tone error rates (RQ4).

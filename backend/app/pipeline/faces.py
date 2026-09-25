@@ -32,8 +32,16 @@ class FaceAnalyzer:
 
     def detect(self, img):
         """Return all faces in a PIL RGB image, largest first."""
-        bgr = np.asarray(img)[:, :, ::-1]  # insightface expects OpenCV BGR
+        bgr = np.ascontiguousarray(np.asarray(img)[:, :, ::-1])  # insightface expects OpenCV BGR
         faces = self.app.get(bgr)
+        if not faces:
+            # SCRFD misses faces that fill most of the frame (close-ups, tightly
+            # cropped datasets). Retry with a black border, then shift back.
+            pad = max(bgr.shape[:2]) // 2
+            faces = self.app.get(np.pad(bgr, ((pad, pad), (pad, pad), (0, 0))))
+            for f in faces:
+                f.bbox = f.bbox - pad
+                f.kps = f.kps - pad
         faces.sort(key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]), reverse=True)
         return [
             DetectedFace(

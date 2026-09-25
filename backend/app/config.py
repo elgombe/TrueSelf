@@ -24,8 +24,14 @@ class Config:
     #   liveness: P(live)            higher is better
     #   deepfake: P(fake)            lower is better
     #   match:    ArcFace cosine sim higher is better
+    #
+    # deepfake: set for weights/deepfake.pt (EfficientNet-B0 trained on
+    # OpenForensics + 140k StyleGAN, 2026-09-25) from its validation set:
+    # approve = 1st percentile of fake scores, reject = 99th percentile of real
+    # scores. On the held-out test set: 0.9% of fakes auto-approved, 0.8% of
+    # real faces auto-rejected, 12% referred. Re-derive when the model changes.
     THRESHOLDS = {
         "liveness": {"approve": 0.80, "reject": 0.40},
-        "deepfake": {"approve": 0.20, "reject": 0.60},
+        "deepfake": {"approve": 0.044, "reject": 0.97},
         "match": {"approve": 0.45, "reject": 0.25},
     }

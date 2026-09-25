@@ -2,10 +2,10 @@
 
 from .active_liveness import verify_challenge
 from .decision import decide
-from .deepfake import DeepfakeModel
+from .classifier import DeepfakeModel, PassiveLivenessModel
 from .explain import save_heatmap_overlay
 from .faces import FaceAnalyzer
-from .models import FaceMatcher, LivenessModel
+from .models import FaceMatcher
 from .preprocess import crop_face, face_issues, load_image, quality_check
 
 _models = {}
@@ -14,7 +14,7 @@ _models = {}
 def _get_models(weights_dir):
     if not _models:
         _models["faces"] = FaceAnalyzer(weights_dir / "insightface")
-        _models["liveness"] = LivenessModel(weights_dir / "liveness.pt")
+        _models["antispoof"] = PassiveLivenessModel(weights_dir / "antispoof.pt")
         _models["deepfake"] = DeepfakeModel(weights_dir / "deepfake.pt")
         _models["match"] = FaceMatcher()
     return _models
@@ -49,9 +49,7 @@ def run_pipeline(
     id_det = id_faces[0] if id_faces else None
     selfie_crop = crop_face(selfie, selfie_det.bbox) if selfie_det else None
 
-    # Liveness = active head-movement challenge + passive anti-spoofing model.
-    # Take the weaker of whichever is available.
-    liveness = models["liveness"].predict(selfie_crop)
+    # Liveness (active): the randomised head-movement challenge.
     liveness_detail = None
     if challenge_steps is not None:
         frames = [load_image(p) for p in frame_paths]
@@ -59,14 +57,13 @@ def run_pipeline(
         files = [selfie_path.name, *(p.name for p in frame_paths)]
         for step, name in zip(liveness_detail["steps"], files):
             step["file"] = name
-    liveness_scores = [s for s in (liveness["score"],) if s is not None]
-    if liveness_detail:
-        liveness_scores.append(liveness_detail["score"])
+    # Anti-spoofing (passive): photo / screen / mask detection on the selfie.
+    antispoof = models["antispoof"].predict(selfie, selfie_det)
     deepfake = models["deepfake"].predict(selfie, selfie_det)
     match = models["match"].compare(selfie_det, id_det)
 
     heatmaps = {}
-    for name, result in (("liveness", liveness), ("deepfake", deepfake)):
+    for name, result in (("antispoof", antispoof), ("deepfake", deepfake)):
         if result.get("cam") is not None:
             filename = f"{verification_id}_{name}.png"
             # Overlay on the exact crop the model saw, so the map lines up.
@@ -75,7 +72,8 @@ def run_pipeline(
             heatmaps[name] = filename
 
     scores = {
-        "liveness": min(liveness_scores) if liveness_scores else None,
+        "liveness": liveness_detail["score"] if liveness_detail else None,
+        "antispoof": antispoof["score"],
         "deepfake": deepfake["score"],
         "match": match["score"],
     }

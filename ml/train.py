@@ -1,11 +1,12 @@
-"""Fine-tune a pretrained CNN as a frame-level deepfake detector.
+"""Fine-tune a pretrained CNN as a frame-level attack detector.
 
-    python ml/train.py --train-datasets ffpp --epochs 8
+    python ml/train.py --train-datasets ffpp --epochs 8                       # deepfake
+    python ml/train.py --task pad --train-datasets celebaspoof --epochs 8    # presentation attacks
     python ml/train.py --arch tf_efficientnet_b4.ns_jft_in1k --batch-size 16   # bigger model
 
 Trains on split=train, selects the epoch with the best video-level AUC on
 split=val, and writes a self-describing checkpoint the backend loads directly
-(default: backend/weights/deepfake.pt). Robustness augmentation (JPEG,
+(backend/weights/deepfake.pt or antispoof.pt by task). Robustness augmentation (JPEG,
 downscaling, blur) is always on; see common.robustness_augment.
 """
 
@@ -20,7 +21,7 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, WeightedRandomSampler
 
-from common import (DATA_DIR, DEFAULT_CKPT, FORMAT, IMAGENET_MEAN, IMAGENET_STD, IMG_SIZE, MARGIN, RESIZE,
+from common import (DATA_DIR, FORMAT, IMAGENET_MEAN, IMAGENET_STD, IMG_SIZE, RESIZE, TASKS,
                     FaceDataset, metrics, read_manifest, video_level)
 
 
@@ -36,6 +37,8 @@ def predict(net, loader, device):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--manifest", default=str(DATA_DIR / "manifest.csv"))
+    ap.add_argument("--task", choices=sorted(TASKS), default="deepfake",
+                    help="deepfake (label 1 = fake face) or pad (label 1 = presentation attack)")
     ap.add_argument("--train-datasets", nargs="+", default=["ffpp"])
     ap.add_argument("--arch", default="efficientnet_b0.ra_in1k", help="any timm model name")
     ap.add_argument("--epochs", type=int, default=8)
@@ -46,8 +49,9 @@ def main():
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--patience", type=int, default=3, help="stop after N epochs without val improvement")
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--out", default=str(DEFAULT_CKPT))
+    ap.add_argument("--out", help="checkpoint path (default: backend/weights/<deepfake|antispoof>.pt)")
     args = ap.parse_args()
+    args.out = args.out or str(TASKS[args.task])
 
     import timm
 
@@ -60,6 +64,11 @@ def main():
     val_rows = read_manifest(args.manifest, args.train_datasets, ["val"])
     if not train_rows or not val_rows:
         raise SystemExit(f"Need train and val rows for {args.train_datasets} in {args.manifest}")
+    margins = {r["margin"] for r in train_rows + val_rows}
+    if len(margins) != 1:
+        raise SystemExit(f"Datasets were cropped with different margins {sorted(margins)}; re-extract "
+                         "them with one --margin so the model sees one crop geometry.")
+    margin = margins.pop()
 
     # Balance real/fake (FF++ has 4 fakes per real video) and optionally cap
     # frames per video so long videos do not dominate an epoch.
@@ -118,8 +127,8 @@ def main():
             best, best_epoch = score, epoch
             Path(args.out).parent.mkdir(parents=True, exist_ok=True)
             torch.save({
-                "format": FORMAT, "arch": args.arch, "state_dict": net.state_dict(),
-                "margin": MARGIN, "resize": RESIZE, "img_size": IMG_SIZE,
+                "format": FORMAT, "task": args.task, "arch": args.arch, "state_dict": net.state_dict(),
+                "margin": margin, "resize": RESIZE, "img_size": IMG_SIZE,
                 "mean": IMAGENET_MEAN, "std": IMAGENET_STD,
                 "trained_on": args.train_datasets, "epoch": epoch,
                 "val_frame": frame_m, "val_video": video_m,

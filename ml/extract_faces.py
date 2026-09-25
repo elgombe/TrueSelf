@@ -9,6 +9,11 @@
   are used as-is (e.g. Kaggle "140k Real and Fake Faces"):
     python ml/extract_faces.py folder --root D:/140k/real_vs_fake/real-vs-fake --name stylegan
     python ml/extract_faces.py folder --root D:/my_faces --name local --split test
+  CelebA-Spoof (presentation attacks; <split>/<subject>/{live,spoof}/ layout;
+  val is carved from train by subject; margin defaults to PAD_MARGIN):
+    python ml/extract_faces.py celebaspoof --root C:/TrueSelfData/raw/celeba-spoof/dataset --max-per-class 15000
+  LCC-FASD (presentation attacks, for cross-dataset testing):
+    python ml/extract_faces.py folder --root C:/TrueSelfData/raw/lcc-fasd/LCC_FASD --name lccfasd --margin 0.7
   OpenForensics (multi-face images, real/fake label per face, COCO annotations):
     python ml/extract_faces.py openforensics --root D:/OpenForensics/Train --annotations D:/OpenForensics/Train_poly.json --split train
 
@@ -21,18 +26,34 @@ Re-running skips videos/images already in the manifest.
 import argparse
 import hashlib
 import json
+import random
 from collections import Counter
 from pathlib import Path
 
 import cv2
 from PIL import Image
 
-from common import DATA_DIR, MARGIN, RESIZE, ROOT, append_manifest, prepare_face, read_manifest
+from common import DATA_DIR, MARGIN, PAD_MARGIN, RESIZE, ROOT, append_manifest, prepare_face, read_manifest
 
 VIDEO_EXT = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 FFPP_METHODS = ["Deepfakes", "Face2Face", "FaceSwap", "NeuralTextures", "FaceShifter"]
-SPLIT_DIRS = {"train": "train", "valid": "val", "val": "val", "test": "test"}
+LABEL_DIRS = {"real": 0, "live": 0, "fake": 1, "spoof": 1}
+CELEBA_SPOOF_TYPES = {0: "live", 1: "photo", 2: "poster", 3: "a4", 4: "face_mask", 5: "upper_body_mask",
+                      6: "region_mask", 7: "pc", 8: "pad", 9: "phone", 10: "3d_mask"}
+
+
+def split_of_dir(name):
+    """Map split-folder names (train/valid/test, LCC-FASD's *_training /
+    *_development / *_evaluation, ...) to train/val/test, or None."""
+    n = name.lower()
+    if "train" in n:
+        return "train"
+    if "test" in n or "eval" in n:  # before "val": "evaluation" contains "val"
+        return "test"
+    if "val" in n or "dev" in n:
+        return "val"
+    return None
 MIN_FACE_PX = 48  # skip faces too small to carry forgery traces
 
 
@@ -93,20 +114,49 @@ def celebdf_jobs(root, include_all):
                     yield v, label, v.stem, sub, "train"
 
 
+def has_label_dirs(d):
+    return any((d / n).is_dir() for n in LABEL_DIRS)
+
+
 def folder_jobs(root, split):
     root = Path(root)
-    # Use the dataset's own splits when it ships them (train/valid/test).
-    split_dirs = [(d, SPLIT_DIRS[d.name]) for d in sorted(root.iterdir())
-                  if d.is_dir() and d.name in SPLIT_DIRS and (d / "real").is_dir()]
+    # Use the dataset's own splits when it ships them (train/valid/test, ...).
+    split_dirs = [(d, split_of_dir(d.name)) for d in sorted(root.iterdir())
+                  if d.is_dir() and split_of_dir(d.name) and has_label_dirs(d)]
     sources = split_dirs or [(root, None)]
     for base, fixed in sources:
-        for label_name, label in (("real", 0), ("fake", 1)):
+        for label_name, label in LABEL_DIRS.items():
+            if not (base / label_name).is_dir():
+                continue
             for f in sorted((base / label_name).rglob("*")):
                 if f.suffix.lower() in VIDEO_EXT | IMAGE_EXT:
                     vid = f.relative_to(base / label_name).with_suffix("").as_posix()
                     if fixed:
                         vid = f"{base.name}/{vid}"
                     yield f, label, vid, label_name, fixed or assign_split(vid, split)
+
+
+def celebaspoof_jobs(root, val_share=10):
+    """<root>/{train,test}/<subject>/{live,spoof}/*.png|jpg. If the original
+    *label*.json files are present anywhere under root, their spoof type
+    (index 40) is used as the attack type; otherwise it is just "spoof".
+    val = ~val_share% of train *subjects*, so no person is in two splits."""
+    root = Path(root)
+    types = {}
+    for lab in root.rglob("*label*.json"):
+        for rel, vec in json.loads(lab.read_text()).items():
+            types[Path(rel).name] = CELEBA_SPOOF_TYPES.get(vec[40], "spoof")
+    for split_dir in sorted(d for d in root.iterdir() if d.is_dir() and split_of_dir(d.name)):
+        split = split_of_dir(split_dir.name)
+        for subject in sorted(d for d in split_dir.iterdir() if d.is_dir()):
+            s = split
+            if split == "train" and int(hashlib.md5(subject.name.encode()).hexdigest(), 16) % 100 < val_share:
+                s = "val"
+            for label_name, label in (("live", 0), ("spoof", 1)):
+                for f in sorted((subject / label_name).glob("*")):
+                    if f.suffix.lower() in IMAGE_EXT:
+                        method = "live" if label == 0 else types.get(f.name, "spoof")
+                        yield f, label, f"{subject.name}/{f.stem}", method, s
 
 
 # --- OpenForensics: many faces per image, labelled per face ------------------
@@ -147,7 +197,7 @@ def openforensics_jobs(images_root, annotations, split, limit_images):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("dataset", choices=["ffpp", "celebdf", "folder", "openforensics"])
+    ap.add_argument("dataset", choices=["ffpp", "celebdf", "folder", "celebaspoof", "openforensics"])
     ap.add_argument("--root", required=True, help="dataset root (openforensics: folder with the images)")
     ap.add_argument("--splits", help="FF++ splits directory (train/val/test.json)")
     ap.add_argument("--compression", default="c23", help="FF++: raw, c23 or c40")
@@ -157,12 +207,18 @@ def main():
     ap.add_argument("--name", help="dataset name in the manifest (default: the mode name, folder: 'folder')")
     ap.add_argument("--split", default="test", help="train | val | test | auto | val/test")
     ap.add_argument("--frames", type=int, default=32, help="frames sampled per video")
+    ap.add_argument("--margin", type=float,
+                    help=f"crop margin (default {MARGIN}; celebaspoof {PAD_MARGIN}); datasets used with "
+                         "one model must share it")
     ap.add_argument("--max-per-class", type=int, default=0,
                     help="cap videos/images per (split, label); openforensics: cap images (0 = no cap)")
     ap.add_argument("--manifest", default=str(DATA_DIR / "manifest.csv"))
     args = ap.parse_args()
 
     name = args.name or args.dataset
+    if args.margin is None:
+        args.margin = PAD_MARGIN if args.dataset == "celebaspoof" else MARGIN
+    margin = args.margin
     from app.pipeline.faces import FaceAnalyzer
 
     detector = FaceAnalyzer(ROOT / "backend" / "weights" / "insightface", recognition=False)
@@ -185,8 +241,14 @@ def main():
         jobs = ffpp_jobs(args.root, args.splits, args.compression, args.methods)
     elif args.dataset == "celebdf":
         jobs = celebdf_jobs(args.root, args.all)
+    elif args.dataset == "celebaspoof":
+        jobs = celebaspoof_jobs(args.root)
     else:
         jobs = folder_jobs(args.root, args.split)
+    if args.max_per_class:
+        # Sample evenly across subjects/videos instead of the first N by name.
+        jobs = list(jobs)
+        random.Random(0).shuffle(jobs)
 
     n_videos = n_crops = n_skipped = 0
     for path, label, vid, method, split in jobs:
@@ -203,9 +265,9 @@ def main():
                 continue
             out_dir.mkdir(parents=True, exist_ok=True)
             out = out_dir / f"{k:03d}.jpg"
-            prepare_face(frame, faces[0].bbox, MARGIN, RESIZE).save(out, "JPEG", quality=95)
+            prepare_face(frame, faces[0].bbox, margin, RESIZE).save(out, "JPEG", quality=95)
             rows.append({"path": out.relative_to(DATA_DIR).as_posix(), "label": label, "video_id": vid,
-                         "dataset": name, "method": method, "split": split})
+                         "dataset": name, "method": method, "split": split, "margin": margin})
         if rows:
             append_manifest(args.manifest, rows)
             taken[(split, label)] += 1
@@ -242,9 +304,10 @@ def extract_openforensics(args, name, detector, done):
             vid = f"{key}/{k}"
             out = DATA_DIR / "crops" / name / ("fake" if label else "real") / key / f"{k}.jpg"
             out.parent.mkdir(parents=True, exist_ok=True)
-            prepare_face(img, face.bbox, MARGIN, RESIZE).save(out, "JPEG", quality=95)
+            prepare_face(img, face.bbox, args.margin, RESIZE).save(out, "JPEG", quality=95)
             rows.append({"path": out.relative_to(DATA_DIR).as_posix(), "label": label, "video_id": vid,
-                         "dataset": name, "method": "fake" if label else "real", "split": split})
+                         "dataset": name, "method": "fake" if label else "real", "split": split,
+                         "margin": args.margin})
             n_fake += label
             n_real += 1 - label
         if rows:

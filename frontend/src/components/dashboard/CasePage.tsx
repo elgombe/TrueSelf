@@ -11,10 +11,11 @@ import { Textarea } from '@/components/ui/textarea';
 import { api, fileUrl, type CheckName, type LivenessStep, type Thresholds, type Verification } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { REVIEWED_EVENT, Shell } from './Shell';
-import { CHECK_LABEL, DecisionBadge, formatDate, RESULT_STYLE, shortId } from '../status';
+import { CHECK_LABEL, CHECKS, DecisionBadge, formatDate, RESULT_STYLE, shortId } from '../status';
 
 const SCORE_HELP: Record<CheckName, string> = {
-  liveness: 'Probability the selfie shows a live person',
+  liveness: 'Share of head-movement checks passed',
+  antispoof: 'Probability the selfie is a live person, not a photo, screen or mask',
   deepfake: 'Probability the face is swapped or AI-generated',
   match: 'ArcFace similarity between selfie and ID portrait',
 };
@@ -57,7 +58,7 @@ function ChecksCard({ v, thresholds }: { v: Verification; thresholds: Thresholds
         <CardDescription>Shaded bands show where each score approves (green) or rejects (red).</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
-        {(['liveness', 'deepfake', 'match'] as CheckName[]).map((k) => {
+        {CHECKS.map((k) => {
           const checkReasons = v.reasons.filter((r) => r.check === k);
           const reason = checkReasons[0];
           const style = RESULT_STYLE[reason?.result ?? 'unavailable'];
@@ -191,7 +192,7 @@ function ImagesCard({ v }: { v: Verification }) {
           {heatmaps.length === 0 ? (
             <div className="col-span-2 flex flex-col items-center justify-center gap-1 rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
               <Flame className="size-4" />
-              Grad-CAM heatmaps appear once the liveness and deepfake models are trained.
+              Grad-CAM heatmaps appear once the anti-spoofing and deepfake models are trained.
             </div>
           ) : null}
         </div>

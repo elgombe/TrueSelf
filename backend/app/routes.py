@@ -105,6 +105,7 @@ def verify():
         selfie_file=selfie_file,
         id_file=id_file,
         liveness_score=result["scores"]["liveness"],
+        antispoof_score=result["scores"]["antispoof"],
         deepfake_score=result["scores"]["deepfake"],
         match_score=result["scores"]["match"],
         quality_issues=result["quality_issues"],

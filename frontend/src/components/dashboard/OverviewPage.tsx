@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { api, type CheckName, type Thresholds, type Verification } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { Shell } from './Shell';
-import { CHECK_LABEL, DecisionBadge, formatDate, shortId, StatusBadge } from '../status';
+import { CHECK_LABEL, CHECKS, DecisionBadge, formatDate, shortId, StatusBadge } from '../status';
 
 function Stat({
   label,
@@ -50,7 +50,8 @@ function mainReason(v: Verification) {
 }
 
 const THRESHOLD_HELP: Record<CheckName, string> = {
-  liveness: 'P(live) — higher is better',
+  liveness: 'Head-movement checks passed — higher is better',
+  antispoof: 'P(live), not a photo/screen/mask — higher is better',
   deepfake: 'P(fake) — lower is better',
   match: 'ArcFace cosine similarity',
 };
@@ -63,7 +64,7 @@ function ThresholdsCard({ thresholds }: { thresholds: Thresholds | null }) {
         <CardDescription>Every check must pass to approve. Any failure rejects; anything else is referred.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {(['liveness', 'deepfake', 'match'] as CheckName[]).map((k) => (
+        {CHECKS.map((k) => (
           <div key={k} className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-sm font-medium">{CHECK_LABEL[k]}</p>

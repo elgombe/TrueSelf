@@ -1,12 +1,14 @@
-"""Stage 2: deepfake detection (face-swapped / AI-generated faces) with Grad-CAM.
+"""Binary face classifiers (deepfake, presentation-attack) with Grad-CAM.
 
-The checkpoint is self-describing (written by ml/train.py):
+Checkpoints are self-describing (written by ml/train.py):
 
-    {"format": "trueself-deepfake/1", "arch": "efficientnet_b0", "state_dict": ...,
-     "margin": 0.3, "resize": 256, "img_size": 224, "mean": [...], "std": [...], ...}
+    {"format": "trueself-detector/1", "task": "deepfake" | "pad",
+     "arch": "efficientnet_b0", "state_dict": ..., "margin": 0.3,
+     "resize": 256, "img_size": 224, "mean": [...], "std": [...], ...}
 
-prepare_face() is the single definition of how a face is cropped for the
-model; ml/extract_faces.py imports it so training crops match inference crops.
+The network outputs one logit for "attack" (fake face / spoof). prepare_face()
+is the single definition of how a face is cropped for a model; ml/ imports it
+so training crops match inference crops exactly.
 """
 
 from pathlib import Path
@@ -14,8 +16,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-
-FORMAT = "trueself-deepfake/1"
+FORMAT = "trueself-detector/1"
+LEGACY_FORMATS = {"trueself-deepfake/1": "deepfake"}
 
 
 def prepare_face(img, bbox, margin, resize):
@@ -38,7 +40,23 @@ def center_crop(img, size):
     return img.crop((left, top, left + size, top + size))
 
 
-class DeepfakeModel:
+def load_checkpoint(path):
+    import torch
+
+    ckpt = torch.load(path, map_location="cpu", weights_only=False)
+    fmt = ckpt.get("format")
+    if fmt in LEGACY_FORMATS:
+        ckpt.setdefault("task", LEGACY_FORMATS[fmt])
+    elif fmt != FORMAT:
+        raise ValueError(f"{path} is not a TrueSelf detector checkpoint (format {fmt!r})")
+    return ckpt
+
+
+class FaceClassifier:
+    """Loads a checkpoint if present; otherwise every prediction is None."""
+
+    task = None
+
     def __init__(self, weights_path, device=None):
         self.net = None
         self.info = None
@@ -49,9 +67,9 @@ class DeepfakeModel:
         import timm
         import torch
 
-        ckpt = torch.load(path, map_location="cpu", weights_only=False)
-        if ckpt.get("format") != FORMAT:
-            raise ValueError(f"{path} is not a {FORMAT} checkpoint")
+        ckpt = load_checkpoint(path)
+        if self.task and ckpt["task"] != self.task:
+            raise ValueError(f"{path} is a {ckpt['task']} model, expected {self.task}")
         net = timm.create_model(ckpt["arch"], pretrained=False, num_classes=1)
         net.load_state_dict(ckpt["state_dict"])
         self.device = torch.device(device or "cpu")
@@ -66,20 +84,19 @@ class DeepfakeModel:
         x = torch.from_numpy(np.asarray(face_img, dtype=np.float32) / 255.0).permute(2, 0, 1)[None]
         return (x.to(self.device) - self._mean) / self._std
 
-    def predict(self, img, face):
-        """img: full PIL selfie; face: DetectedFace. Returns P(fake), a Grad-CAM
-        map and the exact crop the network saw (for the heatmap overlay)."""
+    def attack_probability(self, img, face):
+        """(P(attack), Grad-CAM map, crop the network saw) or Nones."""
         if self.net is None or face is None:
-            return {"score": None, "cam": None, "crop": None}
+            return None, None, None
         info = self.info
         crop = center_crop(prepare_face(img, face.bbox, info["margin"], info["resize"]), info["img_size"])
-        score, cam = self.score_with_cam(crop)
-        return {"score": score, "cam": cam, "crop": crop}
+        p, cam = self.score_with_cam(crop)
+        return p, cam, crop
 
     def score_with_cam(self, crop):
         """Grad-CAM (Selvaraju et al., 2017) on the backbone's last feature map,
-        for the predicted class: regions pushing towards "fake" if the face was
-        judged fake, towards "real" otherwise."""
+        for the predicted class: regions pushing towards "attack" if the face
+        was judged an attack, towards "genuine" otherwise."""
         import torch
 
         x = self._tensor(crop)
@@ -87,13 +104,34 @@ class DeepfakeModel:
             feats = self.net.forward_features(x)
             feats.retain_grad()
             logit = self.net.forward_head(feats)[0, 0]
-            fake = bool(logit.item() > 0)
-            (logit if fake else -logit).backward()
+            attack = bool(logit.item() > 0)
+            (logit if attack else -logit).backward()
             weights = feats.grad.mean(dim=(2, 3), keepdim=True)
             cam = torch.relu((weights * feats).sum(dim=1))[0].detach()
         self.net.zero_grad(set_to_none=True)
 
-        score = float(torch.sigmoid(logit.detach()))
+        p = float(torch.sigmoid(logit.detach()))
         cam = cam / cam.max() if cam.max() > 0 else cam
         cam_img = Image.fromarray((cam.cpu().numpy() * 255).astype(np.uint8)).resize(crop.size, Image.BILINEAR)
-        return score, cam_img
+        return p, cam_img
+
+
+class DeepfakeModel(FaceClassifier):
+    """Stage 2: face-swapped / AI-generated face detection. score = P(fake)."""
+
+    task = "deepfake"
+
+    def predict(self, img, face):
+        p, cam, crop = self.attack_probability(img, face)
+        return {"score": p, "cam": cam, "crop": crop}
+
+
+class PassiveLivenessModel(FaceClassifier):
+    """Stage 1 (passive): presentation-attack detection from a single frame —
+    printed photos, screen replays, masks. score = P(live) = 1 - P(attack)."""
+
+    task = "pad"
+
+    def predict(self, img, face):
+        p, cam, crop = self.attack_probability(img, face)
+        return {"score": None if p is None else 1.0 - p, "cam": cam, "crop": crop}

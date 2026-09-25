@@ -31,8 +31,12 @@ export function StatusBadge({ status, decision }: { status: Status; decision: De
   );
 }
 
+/** Display order of the checks everywhere in the dashboard. */
+export const CHECKS: CheckName[] = ['liveness', 'antispoof', 'deepfake', 'match'];
+
 export const CHECK_LABEL: Record<CheckName, string> = {
   liveness: 'Liveness',
+  antispoof: 'Anti-spoofing',
   deepfake: 'Deepfake',
   match: 'Face match',
 };

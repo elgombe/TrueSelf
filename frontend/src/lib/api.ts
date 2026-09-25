@@ -3,7 +3,7 @@ export const API_URL = import.meta.env.PUBLIC_API_URL || '';
 
 export type Decision = 'approve' | 'reject' | 'refer';
 export type Status = 'auto' | 'pending_review' | 'reviewed';
-export type CheckName = 'liveness' | 'deepfake' | 'match';
+export type CheckName = 'liveness' | 'antispoof' | 'deepfake' | 'match';
 export type CheckResult = 'pass' | 'fail' | 'borderline' | 'unavailable';
 
 export type LivenessStep = {
@@ -24,7 +24,7 @@ export type Verification = {
   quality_issues: string[];
   decision: Decision;
   reasons: { check: CheckName | 'quality'; result: CheckResult; message: string }[];
-  heatmaps: Partial<Record<'liveness' | 'deepfake', string>>;
+  heatmaps: Partial<Record<'antispoof' | 'deepfake', string>>;
   liveness_detail: { score: number; steps: LivenessStep[]; messages: string[] } | null;
   status: Status;
   final_decision: Decision;

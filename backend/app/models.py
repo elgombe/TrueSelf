@@ -19,7 +19,8 @@ class Verification(db.Model):
     selfie_file = db.Column(db.String(255), nullable=False)
     id_file = db.Column(db.String(255), nullable=False)
 
-    liveness_score = db.Column(db.Float)
+    liveness_score = db.Column(db.Float)  # head-movement challenge (fraction passed)
+    antispoof_score = db.Column(db.Float)  # passive PAD model, P(live)
     deepfake_score = db.Column(db.Float)
     match_score = db.Column(db.Float)
     quality_issues = db.Column(db.JSON, default=list)
@@ -53,6 +54,7 @@ class Verification(db.Model):
             "id_file": self.id_file,
             "scores": {
                 "liveness": self.liveness_score,
+                "antispoof": self.antispoof_score,
                 "deepfake": self.deepfake_score,
                 "match": self.match_score,
             },

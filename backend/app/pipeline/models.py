@@ -7,22 +7,6 @@ refers the case to manual review instead of guessing.
 import numpy as np
 
 
-class LivenessModel:
-    """Stage 1: presentation-attack detection (print / replay / mask).
-
-    TODO: lightweight CNN (e.g. MobileNetV3) trained on CelebA-Spoof and
-    OULU-NPU. Output P(live). Evaluate with APCER/BPCER (ISO/IEC 30107-3).
-    """
-
-    def __init__(self, weights_path=None):
-        self.model = None  # load torch weights from weights_path here
-
-    def predict(self, face):
-        if self.model is None or face is None:
-            return {"score": None, "cam": None}
-        raise NotImplementedError
-
-
 class FaceMatcher:
     """Stage 3: selfie vs ID portrait with pretrained ArcFace.
 

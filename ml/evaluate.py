@@ -1,7 +1,9 @@
-"""Evaluate a deepfake checkpoint: in-/cross-dataset, robustness and fairness.
+"""Evaluate a detector checkpoint: in-/cross-dataset, ISO/IEC 30107-3 metrics,
+robustness and fairness.
 
     python ml/evaluate.py --datasets ffpp celebdf
     python ml/evaluate.py --datasets ffpp celebdf --robustness
+    python ml/evaluate.py --ckpt backend/weights/antispoof.pt --datasets celebaspoof lccfasd
     python ml/evaluate.py --datasets local --groups ml/data/skin_tone.csv
 
 Writes report.json and report.md to ml/reports/<timestamp>/.
@@ -22,14 +24,21 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
-from common import DATA_DIR, DEFAULT_CKPT, PERTURBATIONS, ROOT, FaceDataset, Perturb, metrics, read_manifest, video_level
+from common import (DATA_DIR, DEFAULT_CKPT, PERTURBATIONS, ROOT, FaceDataset, Perturb, iso_pad_metrics,
+                    load_checkpoint, metrics, read_manifest, video_level)
 from train import predict
+
+# Column names per task: the same two error rates, in each field's vocabulary.
+VOCAB = {
+    "deepfake": {"title": "Deepfake detector", "accepted": "Fakes accepted", "rejected": "Reals rejected"},
+    "pad": {"title": "Presentation-attack detector", "accepted": "APCER (all attacks)", "rejected": "BPCER"},
+}
 
 
 def load(ckpt_path, device):
     import timm
 
-    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    ckpt = load_checkpoint(ckpt_path)
     net = timm.create_model(ckpt["arch"], pretrained=False, num_classes=1)
     net.load_state_dict(ckpt["state_dict"])
     return net.to(device).eval(), ckpt
@@ -61,8 +70,11 @@ def main():
         with open(args.groups, newline="", encoding="utf8") as f:
             groups = {(r["dataset"], r["video_id"]): r["group"] for r in csv.DictReader(f)}
 
-    report = {"checkpoint": str(args.ckpt), "arch": ckpt["arch"], "trained_on": ckpt.get("trained_on"),
-              "threshold": threshold, "split": args.split, "datasets": {}, "robustness": {}, "groups": {}}
+    task = ckpt.get("task", "deepfake")
+    words = VOCAB[task]
+    report = {"checkpoint": str(args.ckpt), "task": task, "arch": ckpt["arch"], "trained_on": ckpt.get("trained_on"),
+              "threshold": threshold, "split": args.split, "datasets": {}, "iso": {}, "robustness": {},
+              "groups": {}}
     conditions = list(PERTURBATIONS) if args.robustness else ["clean"]
 
     for ds in args.datasets:
@@ -70,6 +82,10 @@ def main():
         if not rows:
             print(f"! no {args.split} rows for {ds}; skipping")
             continue
+        margins = {r["margin"] for r in rows}
+        if margins != {ckpt["margin"]}:
+            print(f"! {ds} was cropped with margin {sorted(margins)} but the model expects {ckpt['margin']}; "
+                  "re-extract it with --margin for a fair result")
         for cond in conditions:
             loader = DataLoader(FaceDataset(rows, train=False, perturb=None if cond == "clean" else Perturb(cond)),
                                 batch_size=args.batch_size, num_workers=args.workers)
@@ -79,6 +95,8 @@ def main():
             if cond == "clean":
                 report["datasets"][ds] = {"frame": metrics([r["label"] for r in rows], probs, threshold),
                                           "video": video_m}
+                report["iso"][ds] = iso_pad_metrics([r["label"] for r in rows], probs,
+                                                    [r["method"] for r in rows], threshold)
                 for g in sorted({groups.get(k) for k in keys} - {None}):
                     idx = [i for i, k in enumerate(keys) if groups.get(k) == g]
                     report["groups"][f"{ds}/{g}"] = metrics([v_labels[i] for i in idx], [v_probs[i] for i in idx],
@@ -91,16 +109,29 @@ def main():
     (out / "report.json").write_text(json.dumps(report, indent=2))
 
     trained = set(ckpt.get("trained_on") or [])
-    md = [f"# Deepfake detector evaluation", "",
+    md = [f"# {words['title']} evaluation", "",
           f"Checkpoint `{ckpt['arch']}` trained on {', '.join(sorted(trained)) or '?'}; "
           f"split `{args.split}`; threshold {threshold:.3f}.", "",
-          "| Dataset | Setting | Video AUC | Video EER | Frame AUC | Accuracy | Fakes accepted | Reals rejected |",
+          f"| Dataset | Setting | Video AUC | Video EER | Frame AUC | Accuracy | {words['accepted']} | {words['rejected']} |",
           "|---|---|---|---|---|---|---|---|"]
     for ds, m in report["datasets"].items():
         v, f = m["video"], m["frame"]
         md.append(f"| {ds} | {'in-dataset' if ds in trained else 'cross-dataset'} | {fmt(v.get('auc'))} | "
                   f"{fmt(v.get('eer'))} | {fmt(f.get('auc'))} | {fmt(v['accuracy'])} | "
                   f"{fmt(v['fake_accept_rate'])} | {fmt(v['real_reject_rate'])} |")
+    if report["iso"]:
+        md += ["", "## ISO/IEC 30107-3 (frame level)", "",
+               f"At threshold {threshold:.3f}. APCER per attack type = attacks accepted as genuine; "
+               "BPCER = genuine faces rejected; ACER = (APCER_max + BPCER) / 2; BPCER20/BPCER100 = BPCER "
+               "when the worst attack type's APCER is held to 5% / 1%.", "",
+               "| Dataset | APCER_max | BPCER | ACER | BPCER20 | BPCER100 |", "|---|---|---|---|---|---|"]
+        for ds, m in report["iso"].items():
+            md.append(f"| {ds} | {fmt(m['apcer_max'])} | {fmt(m['bpcer'])} | {fmt(m.get('acer'))} | "
+                      f"{fmt(m.get('bpcer20'))} | {fmt(m.get('bpcer100'))} |")
+        md += ["", "| Dataset | Attack type | n | APCER |", "|---|---|---|---|"]
+        for ds, m in report["iso"].items():
+            for sp, v in sorted(m["apcer"].items(), key=lambda kv: -kv[1]):
+                md.append(f"| {ds} | {sp} | {m['n_attack'][sp]} | {fmt(v)} |")
     if args.robustness:
         md += ["", "## Robustness (video AUC)", "", "| Condition | " + " | ".join(report["datasets"]) + " |",
                "|---|" + "---|" * len(report["datasets"])]

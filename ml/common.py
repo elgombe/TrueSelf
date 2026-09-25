@@ -1,4 +1,5 @@
-"""Shared pieces for the deepfake training / evaluation scripts."""
+"""Shared pieces for the detector training / evaluation scripts (deepfake and
+presentation-attack detection share one pipeline: label 1 = attack)."""
 
 import csv
 import io
@@ -13,21 +14,28 @@ from PIL import Image, ImageFilter
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))  # reuse the backend's face cropping
 
-from app.pipeline.deepfake import FORMAT, center_crop, prepare_face  # noqa: E402
+from app.pipeline.classifier import FORMAT, center_crop, load_checkpoint, prepare_face  # noqa: E402,F401
 
 # Crops + manifest. Set TRUESELF_ML_DATA to keep them outside a synced folder
 # (e.g. OneDrive), since extraction writes tens of thousands of files.
 DATA_DIR = Path(os.environ.get("TRUESELF_ML_DATA", ROOT / "ml" / "data"))
-DEFAULT_CKPT = ROOT / "backend" / "weights" / "deepfake.pt"
+WEIGHTS = ROOT / "backend" / "weights"
+TASKS = {"deepfake": WEIGHTS / "deepfake.pt", "pad": WEIGHTS / "antispoof.pt"}
+DEFAULT_CKPT = TASKS["deepfake"]
 
 # Crop geometry baked into every checkpoint (and so used at inference).
+# Presentation-attack detection wants more context than deepfake detection
+# (print edges, screen bezels, moire, hands holding a photo), so the margin is
+# chosen per dataset at extraction time and recorded in the manifest.
 MARGIN = 0.3
+PAD_MARGIN = 0.7
 RESIZE = 256
 IMG_SIZE = 224
 IMAGENET_MEAN = [0.485, 0.456, 0.406]
 IMAGENET_STD = [0.229, 0.224, 0.225]
 
-MANIFEST_FIELDS = ["path", "label", "video_id", "dataset", "method", "split"]  # label: 1 = fake
+# label: 1 = attack (fake face / spoof); method: manipulation or attack type
+MANIFEST_FIELDS = ["path", "label", "video_id", "dataset", "method", "split", "margin"]
 
 
 # --- manifest ---------------------------------------------------------------
@@ -37,6 +45,7 @@ def read_manifest(path, datasets=None, splits=None):
         rows = list(csv.DictReader(f))
     for r in rows:
         r["label"] = int(r["label"])
+        r["margin"] = float(r.get("margin") or MARGIN)  # rows from before the column existed
     if datasets:
         rows = [r for r in rows if r["dataset"] in datasets]
     if splits:
@@ -46,6 +55,15 @@ def read_manifest(path, datasets=None, splits=None):
 
 def append_manifest(path, rows):
     path = Path(path)
+    if path.exists():
+        with open(path, newline="", encoding="utf8") as f:
+            header = next(csv.reader(f), [])
+        if header != MANIFEST_FIELDS:  # older manifest: rewrite once with the new columns
+            old = read_manifest(path)
+            with open(path, "w", newline="", encoding="utf8") as f:
+                w = csv.DictWriter(f, fieldnames=MANIFEST_FIELDS, extrasaction="ignore")
+                w.writeheader()
+                w.writerows(old)
     new = not path.exists()
     with open(path, "a", newline="", encoding="utf8") as f:
         w = csv.DictWriter(f, fieldnames=MANIFEST_FIELDS)
@@ -175,6 +193,34 @@ def metrics(labels, probs, threshold=0.5):
     out["accuracy"] = float((pred == labels.astype(bool)).mean()) if len(labels) else None
     out["fake_accept_rate"] = float((~pred[fakes]).mean()) if fakes.any() else None
     out["real_reject_rate"] = float(pred[reals].mean()) if reals.any() else None
+    return out
+
+
+def iso_pad_metrics(labels, probs, methods, threshold):
+    """ISO/IEC 30107-3 presentation-attack metrics (label 1 = attack).
+
+    APCER per attack type (PAI species): attacks of that type classified as
+    bona fide (score < threshold). APCER_max is the worst type, which the
+    standard asks to report. BPCER: bona fide classified as attack.
+    ACER = (APCER_max + BPCER) / 2. BPCER20 / BPCER100: BPCER at the threshold
+    where the worst attack type's APCER is 5% / 1%.
+    """
+    labels, probs, methods = np.asarray(labels), np.asarray(probs), np.asarray(methods)
+    bona = probs[labels == 0]
+    species = sorted({str(m) for m in methods[labels == 1]})
+    apcer = {m: float((probs[(labels == 1) & (methods == m)] < threshold).mean()) for m in species}
+    out = {"threshold": float(threshold), "apcer": apcer,
+           "n_attack": {m: int(((labels == 1) & (methods == m)).sum()) for m in species},
+           "n_bona_fide": int(len(bona))}
+    out["apcer_max"] = max(apcer.values()) if apcer else None
+    out["bpcer"] = float((bona >= threshold).mean()) if len(bona) else None
+    if out["apcer_max"] is not None and out["bpcer"] is not None:
+        out["acer"] = (out["apcer_max"] + out["bpcer"]) / 2
+    for name, target in (("bpcer20", 0.05), ("bpcer100", 0.01)):
+        if species and len(bona):
+            # Highest threshold at which every attack type keeps APCER <= target.
+            t = min(float(np.quantile(probs[(labels == 1) & (methods == m)], target)) for m in species)
+            out[name] = float((bona >= t).mean())
     return out
 
 

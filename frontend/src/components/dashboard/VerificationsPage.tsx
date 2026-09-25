@@ -10,7 +10,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, type CheckName, type Verification } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { Shell } from './Shell';
-import { DecisionBadge, formatDate, formatScore, RESULT_STYLE, shortId, StatusBadge } from '../status';
+import { CHECK_LABEL, CHECKS, DecisionBadge, formatDate, formatScore, RESULT_STYLE, shortId, StatusBadge } from '../status';
 
 const FILTERS = [
   { value: 'all', label: 'All' },
@@ -101,9 +101,9 @@ export default function VerificationsPage() {
               <TableRow className="hover:bg-transparent">
                 <TableHead className="pl-4">Date</TableHead>
                 <TableHead>Reference</TableHead>
-                <TableHead>Liveness</TableHead>
-                <TableHead>Deepfake</TableHead>
-                <TableHead>Face match</TableHead>
+                {CHECKS.map((k) => (
+                  <TableHead key={k}>{CHECK_LABEL[k]}</TableHead>
+                ))}
                 <TableHead>System decision</TableHead>
                 <TableHead>Outcome</TableHead>
                 <TableHead className="w-8" />
@@ -113,7 +113,7 @@ export default function VerificationsPage() {
               {!rows && !error
                 ? Array.from({ length: 6 }).map((_, i) => (
                     <TableRow key={i}>
-                      <TableCell colSpan={8} className="px-4"><Skeleton className="h-8 w-full" /></TableCell>
+                      <TableCell colSpan={4 + CHECKS.length} className="px-4"><Skeleton className="h-8 w-full" /></TableCell>
                     </TableRow>
                   ))
                 : visible.map((v) => {
@@ -129,9 +129,9 @@ export default function VerificationsPage() {
                           <div className="text-xs text-muted-foreground">{d.time}</div>
                         </TableCell>
                         <TableCell className="font-mono text-xs">{shortId(v.id)}</TableCell>
-                        <TableCell><ScoreCell v={v} check="liveness" /></TableCell>
-                        <TableCell><ScoreCell v={v} check="deepfake" /></TableCell>
-                        <TableCell><ScoreCell v={v} check="match" /></TableCell>
+                        {CHECKS.map((k) => (
+                          <TableCell key={k}><ScoreCell v={v} check={k} /></TableCell>
+                        ))}
                         <TableCell><DecisionBadge decision={v.decision} /></TableCell>
                         <TableCell><StatusBadge status={v.status} decision={v.final_decision} /></TableCell>
                         <TableCell><ChevronRight className="size-4 text-muted-foreground" /></TableCell>

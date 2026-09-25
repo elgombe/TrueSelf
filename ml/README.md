@@ -112,3 +112,35 @@ JPEG q30 0.985 / 0.962, quarter resolution 0.972 / 0.936. Thresholds in
 `backend/app/config.py` come from its validation set (1% fakes approved, 1% reals
 rejected); on test: 0.9% / 0.8%, 12% referred. Not yet evaluated: FF++,
 Celeb-DF, real phone selfies, and per-skin-tone error rates (RQ4).
+
+## Passive liveness / presentation-attack detection (Objective 1)
+
+Same pipeline with `--task pad` (label 1 = attack). The model is saved to
+`backend/weights/antispoof.pt` and shows up as the **Anti-spoofing** check
+(P(live)) next to the head-movement liveness check.
+
+PAD crops use a wider margin (0.7, `PAD_MARGIN`) than deepfake crops so print
+edges, screen bezels and moiré stay in view. Every dataset used with one model
+must be extracted with the same `--margin` (train.py refuses to mix them;
+evaluate.py warns).
+
+| Dataset | Use | Get it |
+|---|---|---|
+| CelebA-Spoof (cropped) | train / val / in-dataset test | Kaggle `kokomi3012/celeba-spoof-cropped` (18.3 GB) |
+| LCC-FASD | cross-dataset test | Kaggle `faber24/lcc-fasd` (5.2 GB) |
+| OULU-NPU | standard benchmark | Signed EULA from the University of Oulu |
+
+    python ml/extract_faces.py celebaspoof --root C:/TrueSelfData/raw/celeba-spoof/dataset --max-per-class 15000
+    python ml/extract_faces.py folder --root C:/TrueSelfData/raw/lcc-fasd/LCC_FASD --name lccfasd --margin 0.7
+    python ml/train.py --task pad --train-datasets celebaspoof --epochs 8
+    python ml/evaluate.py --ckpt backend/weights/antispoof.pt --datasets celebaspoof lccfasd --robustness
+
+CelebA-Spoof has no validation split, so ~10% of training *subjects* become
+val (nobody appears in two splits). `--max-per-class` samples evenly across
+subjects. If the original `*label*.json` files are present, their spoof type
+(photo, poster, A4, masks, PC, pad, phone, 3D mask) becomes the attack type.
+
+The report adds an **ISO/IEC 30107-3** section: APCER per attack type,
+APCER_max (worst type), BPCER, ACER, and BPCER20 / BPCER100 (BPCER when the
+worst type's APCER is held to 5% / 1%). Derive the `antispoof` thresholds in
+`backend/app/config.py` from the validation set, as for the deepfake model.

@@ -21,7 +21,8 @@ class Config:
 
     # Decision thresholds. Tune these from the evaluation results
     # (APCER/BPCER trade-off) rather than by hand.
-    #   liveness: P(live)            higher is better
+    #   liveness:  head-movement challenge, fraction of checks passed
+    #   antispoof: P(live) from the passive PAD model, higher is better
     #   deepfake: P(fake)            lower is better
     #   match:    ArcFace cosine sim higher is better
     #
@@ -32,6 +33,9 @@ class Config:
     # real faces auto-rejected, 12% referred. Re-derive when the model changes.
     THRESHOLDS = {
         "liveness": {"approve": 0.80, "reject": 0.40},
+        # Placeholder until weights/antispoof.pt is trained; re-derive from its
+        # validation set (APCER/BPCER), as for deepfake.
+        "antispoof": {"approve": 0.90, "reject": 0.30},
         "deepfake": {"approve": 0.044, "reject": 0.97},
         "match": {"approve": 0.45, "reject": 0.25},
     }

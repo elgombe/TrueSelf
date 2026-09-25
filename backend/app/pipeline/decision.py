@@ -2,16 +2,23 @@
 
 PASS, FAIL, BORDERLINE, UNAVAILABLE = "pass", "fail", "borderline", "unavailable"
 
+CHECKS = ("liveness", "antispoof", "deepfake", "match")
+LOWER_IS_BETTER = {"deepfake"}
+
 LABELS = {
     "liveness": "Liveness check",
+    "antispoof": "Anti-spoofing check",
     "deepfake": "Deepfake check",
     "match": "Face match with ID",
 }
 
 MESSAGES = {
-    ("liveness", PASS): "The customer passed the liveness check.",
-    ("liveness", FAIL): "The liveness check failed: this may be a photo, screen replay or mask rather than a live person.",
-    ("liveness", BORDERLINE): "The liveness result was inconclusive.",
+    ("liveness", PASS): "The customer completed the head-movement check.",
+    ("liveness", FAIL): "The head-movement check failed: the requested movements were not seen.",
+    ("liveness", BORDERLINE): "The head-movement check was only partly completed.",
+    ("antispoof", PASS): "The selfie shows a live person, not a photo, screen or mask.",
+    ("antispoof", FAIL): "The selfie looks like a photo, screen replay or mask rather than a live person.",
+    ("antispoof", BORDERLINE): "The anti-spoofing result was inconclusive.",
     ("deepfake", PASS): "No signs of face-swapping or AI generation were found.",
     ("deepfake", FAIL): "The selfie shows signs of face-swapping or AI generation.",
     ("deepfake", BORDERLINE): "The deepfake result was inconclusive.",
@@ -24,7 +31,7 @@ MESSAGES = {
 def _grade(check, score, t):
     if score is None:
         return UNAVAILABLE
-    if check == "deepfake":  # lower is better
+    if check in LOWER_IS_BETTER:
         if score <= t["approve"]:
             return PASS
         return FAIL if score >= t["reject"] else BORDERLINE
@@ -41,7 +48,7 @@ def decide(scores, thresholds, quality_issues, notes=None):
     notes = notes or {}
     reasons = []
     grades = {}
-    for check in ("liveness", "deepfake", "match"):
+    for check in CHECKS:
         grade = _grade(check, scores.get(check), thresholds[check])
         grades[check] = grade
         message = MESSAGES.get(

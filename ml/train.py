@@ -25,10 +25,19 @@ from common import (DATA_DIR, FORMAT, IMAGENET_MEAN, IMAGENET_STD, IMG_SIZE, RES
                     FaceDataset, metrics, read_manifest, video_level)
 
 
+def amp_dtype(device):
+    """bfloat16 where supported: same exponent range as float32, so large
+    activations cannot overflow (float16 tops out at 65504), and no loss
+    scaling is needed. Falls back to float16 on older GPUs."""
+    if device.type == "cuda" and torch.cuda.is_bf16_supported():
+        return torch.bfloat16
+    return torch.float16
+
+
 def predict(net, loader, device):
     net.eval()
     probs = np.zeros(len(loader.dataset), dtype=np.float32)
-    with torch.no_grad(), torch.autocast(device.type, enabled=device.type == "cuda"):
+    with torch.no_grad(), torch.autocast(device.type, dtype=amp_dtype(device), enabled=device.type == "cuda"):
         for x, _, idx in loader:
             probs[idx.numpy()] = torch.sigmoid(net(x.to(device, non_blocking=True))[:, 0].float()).cpu().numpy()
     return probs
@@ -45,6 +54,9 @@ def main():
     ap.add_argument("--batch-size", type=int, default=64)
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--weight-decay", type=float, default=1e-4)
+    ap.add_argument("--label-smoothing", type=float, default=0.0,
+                    help="train on targets eps/2 and 1-eps/2; stops runaway over-confidence on easily "
+                         "separable data (0.1 used for PAD)")
     ap.add_argument("--frames-per-video", type=int, default=0, help="cap frames per video per epoch (0 = all)")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--patience", type=int, default=3, help="stop after N epochs without val improvement")
@@ -69,6 +81,11 @@ def main():
         raise SystemExit(f"Datasets were cropped with different margins {sorted(margins)}; re-extract "
                          "them with one --margin so the model sees one crop geometry.")
     margin = margins.pop()
+    crops = {r["crop"] for r in train_rows + val_rows}
+    if len(crops) != 1:
+        raise SystemExit(f"Datasets were cropped with different --crop modes {sorted(crops)}; re-extract "
+                         "them with one mode.")
+    crop_mode = crops.pop()
 
     # Balance real/fake (FF++ has 4 fakes per real video) and optionally cap
     # frames per video so long videos do not dominate an epoch.
@@ -90,18 +107,20 @@ def main():
     warmup = max(1, len(train_loader) // 2)
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda s: min(1.0, (s + 1) / warmup) * 0.5 * (1 + math.cos(math.pi * min(s, steps) / steps)))
-    scaler = torch.amp.GradScaler(enabled=device.type == "cuda")
+    dtype = amp_dtype(device)
+    scaler = torch.amp.GradScaler(enabled=device.type == "cuda" and dtype == torch.float16)
     loss_fn = torch.nn.BCEWithLogitsLoss()
 
-    print(f"{args.arch} on {device}: {len(train_rows)} train frames ({per_epoch}/epoch), "
-          f"{len(val_rows)} val frames", flush=True)
+    print(f"{args.arch} on {device} ({str(dtype).split('.')[-1]}): {len(train_rows)} train frames "
+          f"({per_epoch}/epoch), {len(val_rows)} val frames", flush=True)
     best, best_epoch, history = -1.0, -1, []
     for epoch in range(1, args.epochs + 1):
         net.train()
         t0, running = time.time(), 0.0
         for step, (x, y, _) in enumerate(train_loader, 1):
             x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
-            with torch.autocast(device.type, enabled=device.type == "cuda"):
+            y = y * (1 - args.label_smoothing) + args.label_smoothing / 2
+            with torch.autocast(device.type, dtype=dtype, enabled=device.type == "cuda"):
                 loss = loss_fn(net(x)[:, 0], y)
             opt.zero_grad(set_to_none=True)
             scaler.scale(loss).backward()
@@ -113,6 +132,9 @@ def main():
                 print(f"  epoch {epoch} step {step}/{len(train_loader)} loss {running / step:.4f}", flush=True)
 
         probs = predict(net, val_loader, device)
+        if not np.isfinite(probs).all():
+            raise SystemExit(f"epoch {epoch}: {int((~np.isfinite(probs)).sum())} non-finite validation "
+                             "predictions; training diverged (try a lower --lr or --label-smoothing 0.1)")
         _, v_labels, v_probs = video_level(val_rows, probs)
         frame_m = metrics([r["label"] for r in val_rows], probs)
         video_m = metrics(v_labels, v_probs)
@@ -128,7 +150,7 @@ def main():
             Path(args.out).parent.mkdir(parents=True, exist_ok=True)
             torch.save({
                 "format": FORMAT, "task": args.task, "arch": args.arch, "state_dict": net.state_dict(),
-                "margin": margin, "resize": RESIZE, "img_size": IMG_SIZE,
+                "margin": margin, "crop": crop_mode, "resize": RESIZE, "img_size": IMG_SIZE,
                 "mean": IMAGENET_MEAN, "std": IMAGENET_STD,
                 "trained_on": args.train_datasets, "epoch": epoch,
                 "val_frame": frame_m, "val_video": video_m,

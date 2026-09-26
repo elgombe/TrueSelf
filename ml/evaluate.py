@@ -82,6 +82,9 @@ def main():
         if not rows:
             print(f"! no {args.split} rows for {ds}; skipping")
             continue
+        crops = {r["crop"] for r in rows}
+        if crops != {ckpt.get("crop", "pad")}:
+            print(f"! {ds} was cropped with --crop {sorted(crops)} but the model expects {ckpt.get('crop', 'pad')}")
         margins = {r["margin"] for r in rows}
         if margins != {ckpt["margin"]}:
             print(f"! {ds} was cropped with margin {sorted(margins)} but the model expects {ckpt['margin']}; "

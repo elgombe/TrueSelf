@@ -3,7 +3,7 @@
 Checkpoints are self-describing (written by ml/train.py):
 
     {"format": "trueself-detector/1", "task": "deepfake" | "pad",
-     "arch": "efficientnet_b0", "state_dict": ..., "margin": 0.3,
+     "arch": "efficientnet_b0", "state_dict": ..., "margin": 0.3, "crop": "pad",
      "resize": 256, "img_size": 224, "mean": [...], "std": [...], ...}
 
 The network outputs one logit for "attack" (fake face / spoof). prepare_face()
@@ -20,16 +20,30 @@ FORMAT = "trueself-detector/1"
 LEGACY_FORMATS = {"trueself-deepfake/1": "deepfake"}
 
 
-def prepare_face(img, bbox, margin, resize):
-    """Square face crop with `margin` padding, resized to `resize` px.
+CROP_MODES = ("pad", "fit")
 
-    Parts of the square outside the image are padded with black (PIL does this
-    for out-of-bounds crops) rather than clipped, so faces near the edge, or
-    already tightly cropped datasets, are never stretched out of shape.
+
+def prepare_face(img, bbox, margin, resize, mode="pad"):
+    """Square face crop with `margin` around the face, resized to `resize` px.
+
+    Where the square runs past the image edge:
+      pad: fill with black (PIL does this for out-of-bounds crops), keeping the
+           face centred and never stretched;
+      fit: slide the square back inside the image, shrinking it to the shorter
+           side if needed, so every pixel is real. Used for presentation-attack
+           detection, where black borders on tightly cropped training data
+           became a shortcut the model learned instead of spoof cues.
     """
     x1, y1, x2, y2 = bbox
     cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
     half = max(x2 - x1, y2 - y1) * (1 + 2 * margin) / 2
+    if mode == "fit":
+        w, h = img.size
+        half = min(half, w / 2, h / 2)
+        cx = min(max(cx, half), w - half)
+        cy = min(max(cy, half), h - half)
+    elif mode != "pad":
+        raise ValueError(f"unknown crop mode {mode!r}")
     box = tuple(int(round(v)) for v in (cx - half, cy - half, cx + half, cy + half))
     return img.crop(box).resize((resize, resize), Image.BICUBIC)
 
@@ -89,7 +103,8 @@ class FaceClassifier:
         if self.net is None or face is None:
             return None, None, None
         info = self.info
-        crop = center_crop(prepare_face(img, face.bbox, info["margin"], info["resize"]), info["img_size"])
+        face_img = prepare_face(img, face.bbox, info["margin"], info["resize"], info.get("crop", "pad"))
+        crop = center_crop(face_img, info["img_size"])
         p, cam = self.score_with_cam(crop)
         return p, cam, crop
 

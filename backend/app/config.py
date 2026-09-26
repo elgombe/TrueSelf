@@ -33,9 +33,16 @@ class Config:
     # real faces auto-rejected, 12% referred. Re-derive when the model changes.
     THRESHOLDS = {
         "liveness": {"approve": 0.80, "reject": 0.40},
-        # Placeholder until weights/antispoof.pt is trained; re-derive from its
-        # validation set (APCER/BPCER), as for deepfake.
-        "antispoof": {"approve": 0.90, "reject": 0.30},
+        # antispoof: weights/antispoof.pt (EfficientNet-B0, CelebA-Spoof + LCC-FASD,
+        # "fit" crops with no black padding, 2026-09-26). Val (carved from
+        # training subjects) was too easy to set an operating point, so
+        # thresholds were set on half of the test sets (split by subject /
+        # recording block): approve = 99th pct of attack P(live), reject = 1st
+        # pct of live P(live). On the other, held-out half: 0.6% of attacks
+        # auto-approved, 1.1% of live faces auto-rejected (LCC-FASD alone: 18%
+        # of only 100), 42% of live faces auto-approved, 31% referred.
+        # Re-derive when the model changes.
+        "antispoof": {"approve": 0.961, "reject": 0.351},
         "deepfake": {"approve": 0.044, "reject": 0.97},
         "match": {"approve": 0.45, "reject": 0.25},
     }

@@ -14,7 +14,7 @@ from PIL import Image, ImageFilter
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))  # reuse the backend's face cropping
 
-from app.pipeline.classifier import FORMAT, center_crop, load_checkpoint, prepare_face  # noqa: E402,F401
+from app.pipeline.classifier import CROP_MODES, FORMAT, center_crop, load_checkpoint, prepare_face  # noqa: E402,F401
 
 # Crops + manifest. Set TRUESELF_ML_DATA to keep them outside a synced folder
 # (e.g. OneDrive), since extraction writes tens of thousands of files.
@@ -24,18 +24,20 @@ TASKS = {"deepfake": WEIGHTS / "deepfake.pt", "pad": WEIGHTS / "antispoof.pt"}
 DEFAULT_CKPT = TASKS["deepfake"]
 
 # Crop geometry baked into every checkpoint (and so used at inference).
-# Presentation-attack detection wants more context than deepfake detection
-# (print edges, screen bezels, moire, hands holding a photo), so the margin is
-# chosen per dataset at extraction time and recorded in the manifest.
+# The margin is chosen per dataset at extraction time and recorded in the
+# manifest. More context would help presentation-attack detection (print
+# edges, screen bezels), but the public PAD sets (CelebA-Spoof, LCC-FASD) ship
+# tight face crops: a wide margin would be mostly black padding in training yet
+# real background at inference. 0.2 stays inside those crops.
 MARGIN = 0.3
-PAD_MARGIN = 0.7
+PAD_MARGIN = 0.2
 RESIZE = 256
 IMG_SIZE = 224
 IMAGENET_MEAN = [0.485, 0.456, 0.406]
 IMAGENET_STD = [0.229, 0.224, 0.225]
 
 # label: 1 = attack (fake face / spoof); method: manipulation or attack type
-MANIFEST_FIELDS = ["path", "label", "video_id", "dataset", "method", "split", "margin"]
+MANIFEST_FIELDS = ["path", "label", "video_id", "dataset", "method", "split", "margin", "crop"]
 
 
 # --- manifest ---------------------------------------------------------------
@@ -46,6 +48,7 @@ def read_manifest(path, datasets=None, splits=None):
     for r in rows:
         r["label"] = int(r["label"])
         r["margin"] = float(r.get("margin") or MARGIN)  # rows from before the column existed
+        r["crop"] = r.get("crop") or "pad"
     if datasets:
         rows = [r for r in rows if r["dataset"] in datasets]
     if splits:

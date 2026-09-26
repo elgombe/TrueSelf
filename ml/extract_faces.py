@@ -11,9 +11,9 @@
     python ml/extract_faces.py folder --root D:/my_faces --name local --split test
   CelebA-Spoof (presentation attacks; <split>/<subject>/{live,spoof}/ layout;
   val is carved from train by subject; margin defaults to PAD_MARGIN):
-    python ml/extract_faces.py celebaspoof --root C:/TrueSelfData/raw/celeba-spoof/dataset --max-per-class 15000
+    python ml/extract_faces.py celebaspoof --root C:/TrueSelfData/raw/celeba-spoof/dataset --max-per-class 10000 --det-size 320
   LCC-FASD (presentation attacks, for cross-dataset testing):
-    python ml/extract_faces.py folder --root C:/TrueSelfData/raw/lcc-fasd/LCC_FASD --name lccfasd --margin 0.7
+    python ml/extract_faces.py folder --root C:/TrueSelfData/raw/lcc-fasd/LCC_FASD --name lccfasd --margin 0.2 --crop fit --det-size 320
   OpenForensics (multi-face images, real/fake label per face, COCO annotations):
     python ml/extract_faces.py openforensics --root D:/OpenForensics/Train --annotations D:/OpenForensics/Train_poly.json --split train
 
@@ -33,7 +33,7 @@ from pathlib import Path
 import cv2
 from PIL import Image
 
-from common import DATA_DIR, MARGIN, PAD_MARGIN, RESIZE, ROOT, append_manifest, prepare_face, read_manifest
+from common import CROP_MODES, DATA_DIR, MARGIN, PAD_MARGIN, RESIZE, ROOT, append_manifest, prepare_face, read_manifest
 
 VIDEO_EXT = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
@@ -212,16 +212,24 @@ def main():
                          "one model must share it")
     ap.add_argument("--max-per-class", type=int, default=0,
                     help="cap videos/images per (split, label); openforensics: cap images (0 = no cap)")
+    ap.add_argument("--crop", choices=CROP_MODES,
+                    help="pad: black fill past the image edge; fit: square slid/shrunk to stay inside "
+                         "(default: fit for celebaspoof, else pad). Datasets used with one model must share it")
+    ap.add_argument("--det-size", type=int, default=640,
+                    help="face-detector input size; 320 is ~3x faster for small, face-filling images")
     ap.add_argument("--manifest", default=str(DATA_DIR / "manifest.csv"))
     args = ap.parse_args()
 
     name = args.name or args.dataset
     if args.margin is None:
         args.margin = PAD_MARGIN if args.dataset == "celebaspoof" else MARGIN
+    if args.crop is None:
+        args.crop = "fit" if args.dataset == "celebaspoof" else "pad"
     margin = args.margin
     from app.pipeline.faces import FaceAnalyzer
 
-    detector = FaceAnalyzer(ROOT / "backend" / "weights" / "insightface", recognition=False)
+    detector = FaceAnalyzer(ROOT / "backend" / "weights" / "insightface", det_size=(args.det_size, args.det_size),
+                            recognition=False)
     done = set()
     taken = Counter()  # (split, label) -> videos/images already extracted, for --max-per-class
     if Path(args.manifest).exists():
@@ -265,9 +273,10 @@ def main():
                 continue
             out_dir.mkdir(parents=True, exist_ok=True)
             out = out_dir / f"{k:03d}.jpg"
-            prepare_face(frame, faces[0].bbox, margin, RESIZE).save(out, "JPEG", quality=95)
+            prepare_face(frame, faces[0].bbox, margin, RESIZE, args.crop).save(out, "JPEG", quality=95)
             rows.append({"path": out.relative_to(DATA_DIR).as_posix(), "label": label, "video_id": vid,
-                         "dataset": name, "method": method, "split": split, "margin": margin})
+                         "dataset": name, "method": method, "split": split, "margin": margin,
+                         "crop": args.crop})
         if rows:
             append_manifest(args.manifest, rows)
             taken[(split, label)] += 1
@@ -304,10 +313,10 @@ def extract_openforensics(args, name, detector, done):
             vid = f"{key}/{k}"
             out = DATA_DIR / "crops" / name / ("fake" if label else "real") / key / f"{k}.jpg"
             out.parent.mkdir(parents=True, exist_ok=True)
-            prepare_face(img, face.bbox, args.margin, RESIZE).save(out, "JPEG", quality=95)
+            prepare_face(img, face.bbox, args.margin, RESIZE, args.crop).save(out, "JPEG", quality=95)
             rows.append({"path": out.relative_to(DATA_DIR).as_posix(), "label": label, "video_id": vid,
                          "dataset": name, "method": "fake" if label else "real", "split": split,
-                         "margin": args.margin})
+                         "margin": args.margin, "crop": args.crop})
             n_fake += label
             n_real += 1 - label
         if rows:

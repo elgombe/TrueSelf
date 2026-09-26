@@ -119,10 +119,13 @@ Same pipeline with `--task pad` (label 1 = attack). The model is saved to
 `backend/weights/antispoof.pt` and shows up as the **Anti-spoofing** check
 (P(live)) next to the head-movement liveness check.
 
-PAD crops use a wider margin (0.7, `PAD_MARGIN`) than deepfake crops so print
-edges, screen bezels and moiré stay in view. Every dataset used with one model
-must be extracted with the same `--margin` (train.py refuses to mix them;
-evaluate.py warns).
+PAD crops use a 0.2 margin (`PAD_MARGIN`) and `--crop fit`: CelebA-Spoof and
+LCC-FASD ship tight face crops, and with the default black padding the first
+model learned the padding pattern (Grad-CAM lit up the black corners) instead
+of spoof cues. `fit` slides/shrinks the square to stay inside the image, so
+every pixel is real, as in a live selfie. Every dataset used with one model
+must share `--margin` and `--crop` (train.py refuses to mix them; evaluate.py
+warns); the checkpoint records both so inference crops the same way.
 
 | Dataset | Use | Get it |
 |---|---|---|
@@ -130,9 +133,9 @@ evaluate.py warns).
 | LCC-FASD | cross-dataset test | Kaggle `faber24/lcc-fasd` (5.2 GB) |
 | OULU-NPU | standard benchmark | Signed EULA from the University of Oulu |
 
-    python ml/extract_faces.py celebaspoof --root C:/TrueSelfData/raw/celeba-spoof/dataset --max-per-class 15000
-    python ml/extract_faces.py folder --root C:/TrueSelfData/raw/lcc-fasd/LCC_FASD --name lccfasd --margin 0.7
-    python ml/train.py --task pad --train-datasets celebaspoof --epochs 8
+    python ml/extract_faces.py celebaspoof --root C:/TrueSelfData/raw/celeba-spoof/dataset --max-per-class 10000 --det-size 320
+    python ml/extract_faces.py folder --root C:/TrueSelfData/raw/lcc-fasd/LCC_FASD --name lccfasd --margin 0.2 --crop fit --det-size 320
+    python ml/train.py --task pad --train-datasets celebaspoof lccfasd --epochs 8 --label-smoothing 0.1
     python ml/evaluate.py --ckpt backend/weights/antispoof.pt --datasets celebaspoof lccfasd --robustness
 
 CelebA-Spoof has no validation split, so ~10% of training *subjects* become
@@ -144,3 +147,28 @@ The report adds an **ISO/IEC 30107-3** section: APCER per attack type,
 APCER_max (worst type), BPCER, ACER, and BPCER20 / BPCER100 (BPCER when the
 worst type's APCER is held to 5% / 1%). Derive the `antispoof` thresholds in
 `backend/app/config.py` from the validation set, as for the deepfake model.
+
+### PAD results so far (2026-09-26)
+
+EfficientNet-B0, bfloat16, label smoothing 0.1 (float16 overflowed: CelebA-Spoof
+is easy to separate and logits reached ~4000). Test-set AUC / EER:
+
+| Trained on | CelebA-Spoof | LCC-FASD |
+|---|---|---|
+| CelebA-Spoof only | 0.974 / 7.0% | 0.715 / 33.4% (cross-dataset) |
+| **Both (deployed)** | **0.974 / 6.2%** | **0.956 / 9.9%** |
+
+A CelebA-Spoof-only model accepts most unseen LCC-FASD attacks; training on
+both fixes it (RQ2 again). Robustness: AUC >= 0.955 under JPEG q30,
+half resolution and blur; 0.93-0.95 at quarter resolution (RQ3).
+
+Thresholds: validation (carved from training subjects) proved too easy — its
+1%/1% operating point let 8.8% of test attacks through — so the backend
+thresholds were set on half of the test sets (split by subject / recording
+block) and reported on the other half: 0.6% of attacks auto-approved, 1.1% of
+live faces auto-rejected, 42% auto-approved, 31% referred. Held-out ISO/IEC
+30107-3 at the balanced point: ACER 5.4% (CelebA-Spoof), 24% (LCC-FASD, only
+100 live faces in that half). Caveats: the Kaggle CelebA-Spoof copy has no
+attack-type labels, so APCER is over all attacks; CelebA-Spoof live images are
+mostly studio celebrity photos, a known bias; LCC-FASD test files are
+anonymised, so its halves are split by blocks of consecutive frames.

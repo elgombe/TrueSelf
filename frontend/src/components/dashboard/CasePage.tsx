@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { ArrowLeft, ArrowRight, ArrowUp, Check, CircleAlert, Flame, Loader2, ScanFace, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUp, Check, CircleAlert, FileText, Flame, Loader2, ScanFace, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { api, fileUrl, type CheckName, type LivenessStep, type Thresholds, type Verification } from '@/lib/api';
+import { useExplainMode, type ExplainMode } from '@/lib/explain-mode';
 import { cn } from '@/lib/utils';
 import { REVIEWED_EVENT, Shell } from './Shell';
 import { CHECK_LABEL, CHECKS, DecisionBadge, formatDate, RESULT_STYLE, shortId } from '../status';
@@ -166,8 +167,8 @@ function LivenessCard({ detail }: { detail: NonNullable<Verification['liveness_d
   );
 }
 
-function ImagesCard({ v }: { v: Verification }) {
-  const heatmaps = Object.entries(v.heatmaps);
+function ImagesCard({ v, showHeatmaps = true }: { v: Verification; showHeatmaps?: boolean }) {
+  const heatmaps = showHeatmaps ? Object.entries(v.heatmaps) : [];
   const Figure = ({ src, label, contain }: { src: string; label: string; contain?: boolean }) => (
     <figure className="space-y-1.5">
       <a href={src} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg bg-muted ring-1 ring-foreground/10">
@@ -180,7 +181,11 @@ function ImagesCard({ v }: { v: Verification }) {
     <Card>
       <CardHeader>
         <CardTitle>Evidence</CardTitle>
-        <CardDescription>Heatmaps highlight the face regions that drove each model's result.</CardDescription>
+        <CardDescription>
+          {showHeatmaps
+            ? "Heatmaps highlight the face regions that drove each model's result."
+            : "The customer's selfie and ID document."}
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -189,7 +194,7 @@ function ImagesCard({ v }: { v: Verification }) {
           {heatmaps.map(([k, f]) => (
             <Figure key={k} src={fileUrl('heatmaps', f!)} label={`${CHECK_LABEL[k as CheckName]} heatmap`} />
           ))}
-          {heatmaps.length === 0 ? (
+          {showHeatmaps && heatmaps.length === 0 ? (
             <div className="col-span-2 flex flex-col items-center justify-center gap-1 rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
               <Flame className="size-4" />
               Grad-CAM heatmaps appear once the anti-spoofing and deepfake models are trained.
@@ -201,7 +206,17 @@ function ImagesCard({ v }: { v: Verification }) {
   );
 }
 
-function ReviewCard({ v, onReviewed }: { v: Verification; onReviewed: (v: Verification) => void }) {
+function ReviewCard({
+  v,
+  onReviewed,
+  mode,
+  openedAt,
+}: {
+  v: Verification;
+  onReviewed: (v: Verification) => void;
+  mode: ExplainMode;
+  openedAt: number;
+}) {
   const [notes, setNotes] = React.useState('');
   const [busy, setBusy] = React.useState<null | 'approve' | 'reject'>(null);
 
@@ -229,7 +244,8 @@ function ReviewCard({ v, onReviewed }: { v: Verification; onReviewed: (v: Verifi
       const updated = await api<Verification>(`/verifications/${encodeURIComponent(v.id)}/review`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision, notes }),
+        // Study data (RQ5): explanation mode and time from opening the case to deciding.
+        body: JSON.stringify({ decision, notes, mode, seconds: (Date.now() - openedAt) / 1000 }),
       });
       toast.success(decision === 'approve' ? 'Customer approved' : 'Customer rejected', {
         description: 'Your decision has been recorded in the audit log.',
@@ -285,6 +301,27 @@ function ReviewCard({ v, onReviewed }: { v: Verification; onReviewed: (v: Verifi
   );
 }
 
+/** Decision-only study condition: what the system decided, without the why. */
+function DecisionOnlyCard({ v }: { v: Verification }) {
+  const text = {
+    approve: 'The system approved this customer.',
+    reject: 'The system rejected this customer.',
+    refer: 'The system referred this case for a manual decision.',
+  }[v.decision];
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>System decision</CardTitle>
+        <CardDescription>Decision-only mode: scores, reasons and heatmaps are hidden.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex items-center gap-3">
+        <DecisionBadge decision={v.decision} />
+        <span className="text-sm">{text}</span>
+      </CardContent>
+    </Card>
+  );
+}
+
 function AuditTrail({ v }: { v: Verification }) {
   const created = formatDate(v.created_at);
   const events = [
@@ -328,19 +365,35 @@ export default function CasePage() {
   const [v, setV] = React.useState<Verification | null>(null);
   const [thresholds, setThresholds] = React.useState<Thresholds | null>(null);
   const [error, setError] = React.useState<string | null>(id ? null : 'No verification reference given.');
+  const mode = useExplainMode();
+  const openedAt = React.useRef(0);
 
   React.useEffect(() => {
     if (!id) return;
-    api<Verification>(`/verifications/${encodeURIComponent(id)}`).then(setV).catch((e) => setError(e.message));
+    api<Verification>(`/verifications/${encodeURIComponent(id)}`)
+      .then((data) => {
+        openedAt.current = Date.now(); // the officer starts reading when the case appears
+        setV(data);
+      })
+      .catch((e) => setError(e.message));
     api<{ thresholds: Thresholds }>('/settings').then((s) => setThresholds(s.thresholds)).catch(() => {});
   }, [id]);
 
   const back = (
-    <Button variant="outline" size="sm" asChild>
-      <a href={v?.status === 'pending_review' ? '/dashboard/verifications?status=pending_review' : '/dashboard/verifications'}>
-        <ArrowLeft /> Back
-      </a>
-    </Button>
+    <div className="flex gap-2">
+      {v && mode === 'full' ? (
+        <Button variant="outline" size="sm" asChild>
+          <a href={`/dashboard/report?id=${encodeURIComponent(v.id)}`} target="_blank" rel="noreferrer">
+            <FileText /> Audit report
+          </a>
+        </Button>
+      ) : null}
+      <Button variant="outline" size="sm" asChild>
+        <a href={v?.status === 'pending_review' ? '/dashboard/verifications?status=pending_review' : '/dashboard/verifications'}>
+          <ArrowLeft /> Back
+        </a>
+      </Button>
+    </div>
   );
 
   return (
@@ -364,12 +417,18 @@ export default function CasePage() {
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-3">
           <div className="space-y-6 lg:col-span-2">
-            <ChecksCard v={v} thresholds={thresholds} />
-            {v.liveness_detail?.steps.length ? <LivenessCard detail={v.liveness_detail} /> : null}
-            <ImagesCard v={v} />
+            {mode === 'full' ? (
+              <>
+                <ChecksCard v={v} thresholds={thresholds} />
+                {v.liveness_detail?.steps.length ? <LivenessCard detail={v.liveness_detail} /> : null}
+              </>
+            ) : (
+              <DecisionOnlyCard v={v} />
+            )}
+            <ImagesCard v={v} showHeatmaps={mode === 'full'} />
           </div>
           <div className="space-y-6 lg:sticky lg:top-20">
-            <ReviewCard v={v} onReviewed={setV} />
+            <ReviewCard v={v} onReviewed={setV} mode={mode} openedAt={openedAt.current} />
             <AuditTrail v={v} />
           </div>
         </div>

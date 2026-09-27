@@ -37,6 +37,10 @@ class Verification(db.Model):
     reviewed_at = db.Column(db.DateTime(timezone=True))
     reviewer_id = db.Column(db.String(36))  # Officer.id
     reviewer_name = db.Column(db.String(120))  # copied, so the audit record survives account changes
+    # Explainability study (RQ5): which dashboard mode the officer used and how
+    # long they spent on the case before deciding.
+    review_mode = db.Column(db.String(10))  # full | minimal
+    review_seconds = db.Column(db.Float)
 
     @property
     def status(self):
@@ -72,6 +76,8 @@ class Verification(db.Model):
                 "notes": self.reviewer_notes,
                 "reviewed_at": self.reviewed_at.isoformat() if self.reviewed_at else None,
                 "reviewer": self.reviewer_name,
+                "mode": self.review_mode,
+                "seconds": self.review_seconds,
             },
         }
 

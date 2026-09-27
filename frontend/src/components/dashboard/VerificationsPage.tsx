@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, type CheckName, type Verification } from '@/lib/api';
+import { useExplainMode } from '@/lib/explain-mode';
 import { cn } from '@/lib/utils';
 import { Shell } from './Shell';
 import { CHECK_LABEL, CHECKS, DecisionBadge, formatDate, formatScore, RESULT_STYLE, shortId, StatusBadge } from '../status';
@@ -37,6 +38,7 @@ export default function VerificationsPage() {
     return FILTERS.some((f) => f.value === s) ? (s as Filter) : 'all';
   });
   const [query, setQuery] = React.useState('');
+  const checks = useExplainMode() === 'full' ? CHECKS : []; // decision-only study mode hides the scores
   const [rows, setRows] = React.useState<Verification[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -101,7 +103,7 @@ export default function VerificationsPage() {
               <TableRow className="hover:bg-transparent">
                 <TableHead className="pl-4">Date</TableHead>
                 <TableHead>Reference</TableHead>
-                {CHECKS.map((k) => (
+                {checks.map((k) => (
                   <TableHead key={k}>{CHECK_LABEL[k]}</TableHead>
                 ))}
                 <TableHead>System decision</TableHead>
@@ -113,7 +115,7 @@ export default function VerificationsPage() {
               {!rows && !error
                 ? Array.from({ length: 6 }).map((_, i) => (
                     <TableRow key={i}>
-                      <TableCell colSpan={4 + CHECKS.length} className="px-4"><Skeleton className="h-8 w-full" /></TableCell>
+                      <TableCell colSpan={5 + checks.length} className="px-4"><Skeleton className="h-8 w-full" /></TableCell>
                     </TableRow>
                   ))
                 : visible.map((v) => {
@@ -129,7 +131,7 @@ export default function VerificationsPage() {
                           <div className="text-xs text-muted-foreground">{d.time}</div>
                         </TableCell>
                         <TableCell className="font-mono text-xs">{shortId(v.id)}</TableCell>
-                        {CHECKS.map((k) => (
+                        {checks.map((k) => (
                           <TableCell key={k}><ScoreCell v={v} check={k} /></TableCell>
                         ))}
                         <TableCell><DecisionBadge decision={v.decision} /></TableCell>

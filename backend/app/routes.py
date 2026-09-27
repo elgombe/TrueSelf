@@ -1,7 +1,9 @@
+import csv
+import io
 import uuid
 from datetime import datetime, timezone
 
-from flask import Blueprint, abort, current_app, g, jsonify, request, send_from_directory
+from flask import Blueprint, Response, abort, current_app, g, jsonify, request, send_from_directory
 from PIL import Image, UnidentifiedImageError
 
 from .auth import login_required
@@ -31,6 +33,7 @@ def _save_upload(file_storage, vid, label):
 @api.errorhandler(400)
 @api.errorhandler(401)
 @api.errorhandler(404)
+@api.errorhandler(409)
 def _json_error(err):
     return jsonify(error=err.description), err.code
 
@@ -153,6 +156,9 @@ def get_verification(vid):
 @login_required
 def review_verification(vid):
     v = db.get_or_404(Verification, vid, description="Verification not found.")
+    if v.reviewer_decision:
+        # Reviews are final so the audit record cannot be rewritten.
+        abort(409, description=f"This case was already reviewed by {v.reviewer_name or 'an officer'}.")
     data = request.get_json(silent=True) or {}
     decision = data.get("decision")
     if decision not in ("approve", "reject"):
@@ -166,8 +172,32 @@ def review_verification(vid):
     v.reviewed_at = datetime.now(timezone.utc)
     v.reviewer_id = g.officer.id
     v.reviewer_name = g.officer.name
+    if data.get("mode") in ("full", "minimal"):
+        v.review_mode = data["mode"]
+    seconds = data.get("seconds")
+    if isinstance(seconds, (int, float)) and 0 <= seconds < 24 * 3600:
+        v.review_seconds = float(seconds)
     db.session.commit()
     return jsonify(v.to_dict())
+
+
+@api.get("/study/export.csv")
+@login_required
+def study_export():
+    """Every officer review with its explanation mode and time, for the RQ5 study.
+    Join with the study cases' ground truth (kept outside the app) to score accuracy."""
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["verification_id", "created_at", "system_decision", "officer", "officer_decision", "mode",
+                "seconds", "reviewed_at", "notes", "liveness", "antispoof", "deepfake", "match"])
+    rows = Verification.query.filter(Verification.reviewer_decision.isnot(None)).order_by(Verification.reviewed_at)
+    for v in rows:
+        w.writerow([v.id, v.created_at.isoformat() if v.created_at else "", v.decision, v.reviewer_name,
+                    v.reviewer_decision, v.review_mode or "", "" if v.review_seconds is None else round(v.review_seconds, 1),
+                    v.reviewed_at.isoformat() if v.reviewed_at else "", v.reviewer_notes, v.liveness_score,
+                    v.antispoof_score, v.deepfake_score, v.match_score])
+    return Response(out.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=trueself_reviews.csv"})
 
 
 @api.get("/files/<kind>/<path:filename>")

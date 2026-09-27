@@ -1,0 +1,8 @@
+---
+import Base from '@/layouts/Base.astro';
+import ReportPage from '@/components/dashboard/ReportPage';
+---
+
+<Base title="Audit report">
+  <ReportPage client:only="react" />
+</Base>

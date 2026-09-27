@@ -1,5 +1,16 @@
 import * as React from 'react';
-import { ClipboardCheck, ExternalLink, LayoutDashboard, Loader2, LogOut, ScanFace, ShieldCheck } from 'lucide-react';
+import {
+  ClipboardCheck,
+  Download,
+  Eye,
+  EyeOff,
+  ExternalLink,
+  LayoutDashboard,
+  Loader2,
+  LogOut,
+  ScanFace,
+  ShieldCheck,
+} from 'lucide-react';
 
 import {
   Sidebar,
@@ -21,7 +32,8 @@ import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { api, type Officer, type Verification } from '@/lib/api';
+import { api, API_URL, type Officer, type Verification } from '@/lib/api';
+import { setExplainMode, useExplainMode } from '@/lib/explain-mode';
 
 export type NavKey = 'overview' | 'verifications' | 'queue';
 
@@ -83,6 +95,7 @@ export function Shell({
 }) {
   const officer = useOfficer();
   const pending = usePendingCount(officer !== null);
+  const mode = useExplainMode();
 
   // Render nothing of the dashboard (no sidebar, header or titles) until the
   // server confirms a signed-in officer; api() redirects to sign-in otherwise.
@@ -143,7 +156,26 @@ export function Shell({
             </SidebarGroup>
           </SidebarContent>
           <SidebarFooter>
+            {/* Explainability study (RQ5): switch what officers see, export their reviews. */}
+            <SidebarGroupLabel>Study</SidebarGroupLabel>
             <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  tooltip={mode === 'full' ? 'Showing full explanations' : 'Showing decision only'}
+                  onClick={() => setExplainMode(mode === 'full' ? 'minimal' : 'full')}
+                >
+                  {mode === 'full' ? <Eye /> : <EyeOff />}
+                  <span>{mode === 'full' ? 'Full explanations' : 'Decision only'}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild tooltip="Export reviews (CSV)">
+                  <a href={`${API_URL}/api/study/export.csv`}>
+                    <Download />
+                    <span>Export reviews (CSV)</span>
+                  </a>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="Customer portal">
                   <a href="/" target="_blank" rel="noreferrer">

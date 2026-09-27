@@ -8,6 +8,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { api, type CheckName, type Thresholds, type Verification } from '@/lib/api';
+import { useExplainMode } from '@/lib/explain-mode';
 import { cn } from '@/lib/utils';
 import { Shell } from './Shell';
 import { CHECK_LABEL, CHECKS, DecisionBadge, formatDate, shortId, StatusBadge } from '../status';
@@ -102,6 +103,7 @@ export default function OverviewPage() {
   }, []);
 
   const count = (fn: (v: Verification) => boolean) => rows?.filter(fn).length;
+  const showWhy = useExplainMode() === 'full'; // decision-only study mode hides reasons
   const pending = rows?.filter((v) => v.status === 'pending_review') ?? [];
 
   return (
@@ -144,7 +146,7 @@ export default function OverviewPage() {
                 <TableRow>
                   <TableHead>Date</TableHead>
                   <TableHead>Reference</TableHead>
-                  <TableHead>Why</TableHead>
+                  {showWhy ? <TableHead>Why</TableHead> : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -164,9 +166,11 @@ export default function OverviewPage() {
                             <div className="text-xs text-muted-foreground">{d.time}</div>
                           </TableCell>
                           <TableCell className="font-mono text-xs">{shortId(v.id)}</TableCell>
-                          <TableCell className="max-w-64 truncate text-sm text-muted-foreground">
-                            {why?.message ?? '—'}
-                          </TableCell>
+                          {showWhy ? (
+                            <TableCell className="max-w-64 truncate text-sm text-muted-foreground">
+                              {why?.message ?? '—'}
+                            </TableCell>
+                          ) : null}
                         </TableRow>
                       );
                     })}
@@ -213,7 +217,7 @@ export default function OverviewPage() {
         </Card>
 
         <div className="lg:col-span-5">
-          <ThresholdsCard thresholds={thresholds} />
+          {showWhy ? <ThresholdsCard thresholds={thresholds} /> : null}
         </div>
       </div>
     </Shell>

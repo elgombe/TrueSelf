@@ -1,0 +1,8 @@
+---
+import Base from '@/layouts/Base.astro';
+import LoginPage from '@/components/dashboard/LoginPage';
+---
+
+<Base title="Sign in">
+  <LoginPage client:only="react" />
+</Base>

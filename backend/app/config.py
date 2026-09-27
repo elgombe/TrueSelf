@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -9,6 +10,16 @@ class Config:
         "DATABASE_URL", f"sqlite:///{BASE_DIR / 'trueself.db'}"
     )
     STORAGE_DIR = BASE_DIR / "storage"
+
+    # Officer sign-in (session cookie). HttpOnly: scripts cannot read it;
+    # SameSite=Lax: not sent on cross-site POSTs (CSRF). Set
+    # TRUESELF_SECURE_COOKIES=1 when served over HTTPS so it is never sent in clear.
+    SECRET_KEY = os.environ.get("TRUESELF_SECRET_KEY")  # dev fallback: backend/instance/secret_key
+    SESSION_COOKIE_NAME = "trueself_session"
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = "Lax"
+    SESSION_COOKIE_SECURE = os.environ.get("TRUESELF_SECURE_COOKIES") == "1"
+    PERMANENT_SESSION_LIFETIME = timedelta(hours=8)
     WEIGHTS_DIR = BASE_DIR / "weights"
     MAX_CONTENT_LENGTH = 10 * 1024 * 1024  # 10 MB per request
     # Dev default: the Astro site on any localhost port. Set CORS_ORIGINS

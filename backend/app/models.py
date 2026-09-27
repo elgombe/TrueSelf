@@ -35,6 +35,8 @@ class Verification(db.Model):
     reviewer_decision = db.Column(db.String(10))  # approve | reject
     reviewer_notes = db.Column(db.Text)
     reviewed_at = db.Column(db.DateTime(timezone=True))
+    reviewer_id = db.Column(db.String(36))  # Officer.id
+    reviewer_name = db.Column(db.String(120))  # copied, so the audit record survives account changes
 
     @property
     def status(self):
@@ -69,8 +71,35 @@ class Verification(db.Model):
                 "decision": self.reviewer_decision,
                 "notes": self.reviewer_notes,
                 "reviewed_at": self.reviewed_at.isoformat() if self.reviewed_at else None,
+                "reviewer": self.reviewer_name,
             },
         }
+
+
+class Officer(db.Model):
+    """A compliance officer who can sign in to the dashboard. Created from the
+    command line only (flask --app run create-officer); there is no sign-up."""
+
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    email = db.Column(db.String(254), unique=True, nullable=False)
+    name = db.Column(db.String(120), nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+    active = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=_now)
+    last_login_at = db.Column(db.DateTime(timezone=True))
+
+    def set_password(self, password):
+        from werkzeug.security import generate_password_hash
+
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        from werkzeug.security import check_password_hash
+
+        return check_password_hash(self.password_hash, password)
+
+    def to_dict(self):
+        return {"id": self.id, "email": self.email, "name": self.name}
 
 
 class LivenessChallenge(db.Model):

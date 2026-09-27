@@ -210,7 +210,10 @@ function ReviewCard({ v, onReviewed }: { v: Verification; onReviewed: (v: Verifi
       <Card>
         <CardHeader>
           <CardTitle>Officer review</CardTitle>
-          <CardDescription>{formatDate(v.review.reviewed_at!).date} · {formatDate(v.review.reviewed_at!).time}</CardDescription>
+          <CardDescription>
+            {v.review.reviewer ? `${v.review.reviewer} · ` : ''}
+            {formatDate(v.review.reviewed_at!).date} · {formatDate(v.review.reviewed_at!).time}
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <DecisionBadge decision={v.review.decision} />
@@ -296,7 +299,7 @@ function AuditTrail({ v }: { v: Verification }) {
     const r = formatDate(v.review.reviewed_at!);
     events.push({
       label: <>Officer decision: <DecisionBadge decision={v.review.decision} className="ml-1" /></>,
-      at: `${r.date} · ${r.time}`,
+      at: `${v.review.reviewer ? `${v.review.reviewer} · ` : ''}${r.date} · ${r.time}`,
       dot: 'bg-foreground',
     });
   }

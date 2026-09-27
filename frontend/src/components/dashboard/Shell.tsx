@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { ClipboardCheck, ExternalLink, LayoutDashboard, ScanFace, ShieldCheck } from 'lucide-react';
+import { ClipboardCheck, ExternalLink, LayoutDashboard, Loader2, LogOut, ScanFace, ShieldCheck } from 'lucide-react';
 
 import {
   Sidebar,
@@ -17,10 +17,11 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from '@/components/ui/sidebar';
+import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { api, type Verification } from '@/lib/api';
+import { api, type Officer, type Verification } from '@/lib/api';
 
 export type NavKey = 'overview' | 'verifications' | 'queue';
 
@@ -38,9 +39,24 @@ const NAV: { key: NavKey; label: string; href: string; icon: React.ElementType }
 /** Fired after an officer records a review, so the queue count refreshes. */
 export const REVIEWED_EVENT = 'trueself:reviewed';
 
-function usePendingCount() {
+/** The signed-in officer; api() redirects to sign-in if there is none. */
+function useOfficer() {
+  const [officer, setOfficer] = React.useState<Officer | null>(null);
+  React.useEffect(() => {
+    api<Officer>('/auth/me').then(setOfficer).catch(() => {});
+  }, []);
+  return officer;
+}
+
+async function signOut() {
+  await api('/auth/logout', { method: 'POST' }).catch(() => {});
+  location.href = '/dashboard/login';
+}
+
+function usePendingCount(enabled: boolean) {
   const [count, setCount] = React.useState<number | null>(null);
   React.useEffect(() => {
+    if (!enabled) return;
     const load = () =>
       api<Verification[]>('/verifications?status=pending_review')
         .then((rows) => setCount(rows.length))
@@ -48,7 +64,7 @@ function usePendingCount() {
     load();
     window.addEventListener(REVIEWED_EVENT, load);
     return () => window.removeEventListener(REVIEWED_EVENT, load);
-  }, []);
+  }, [enabled]);
   return count;
 }
 
@@ -65,7 +81,18 @@ export function Shell({
   actions?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const pending = usePendingCount();
+  const officer = useOfficer();
+  const pending = usePendingCount(officer !== null);
+
+  // Render nothing of the dashboard (no sidebar, header or titles) until the
+  // server confirms a signed-in officer; api() redirects to sign-in otherwise.
+  if (!officer) {
+    return (
+      <div className="flex min-h-svh items-center justify-center" role="status" aria-label="Checking sign-in">
+        <Loader2 className="size-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
 
   return (
     <TooltipProvider>
@@ -135,10 +162,16 @@ export function Shell({
             <Separator orientation="vertical" className="mr-1 h-4!" />
             <span className="text-sm text-muted-foreground">Your KYC portal</span>
             <div className="ml-auto flex items-center gap-2">
-              <span className="hidden items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground sm:inline-flex">
+              <span
+                className="hidden items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground sm:inline-flex"
+                title={officer.email}
+              >
                 <ShieldCheck className="size-3.5" />
-                Compliance officer
+                {officer.name}
               </span>
+              <Button variant="ghost" size="sm" onClick={signOut}>
+                <LogOut /> <span className="hidden sm:inline">Sign out</span>
+              </Button>
             </div>
           </header>
 

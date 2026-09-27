@@ -23,6 +23,19 @@ Frontend (http://localhost:4321):
 
 The frontend calls `/api` on its own origin and the dev server proxies it to Flask, which listens on localhost only.
 
+### Officer accounts
+
+The compliance dashboard (`/dashboard`) and every stored face image need a signed-in officer; the customer flow stays public. There is no sign-up page: create accounts on the server (the password is prompted for, 12+ characters):
+
+    cd backend
+    flask --app run create-officer
+    flask --app run deactivate-officer someone@bank.example   # revoke access; past reviews keep their name
+
+Sessions use an HttpOnly, SameSite=Lax cookie that expires after 8 hours; 5 wrong passwords lock an account for 5 minutes. Each review records which officer made it. For deployment set:
+
+- `TRUESELF_SECRET_KEY`: a long random value (otherwise a dev key is generated in `backend/instance/`, which is git-ignored)
+- `TRUESELF_SECURE_COOKIES=1` when served over HTTPS
+
 ### Testing on a phone
 
 Phone browsers only allow the camera over HTTPS, so run the frontend with a self-signed certificate:

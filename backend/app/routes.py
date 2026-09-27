@@ -1,9 +1,10 @@
 import uuid
 from datetime import datetime, timezone
 
-from flask import Blueprint, abort, current_app, jsonify, request, send_from_directory
+from flask import Blueprint, abort, current_app, g, jsonify, request, send_from_directory
 from PIL import Image, UnidentifiedImageError
 
+from .auth import login_required
 from .models import LivenessChallenge, Verification, db
 from .pipeline import run_pipeline
 from .pipeline.active_liveness import new_challenge
@@ -28,6 +29,7 @@ def _save_upload(file_storage, vid, label):
 
 
 @api.errorhandler(400)
+@api.errorhandler(401)
 @api.errorhandler(404)
 def _json_error(err):
     return jsonify(error=err.description), err.code
@@ -39,6 +41,7 @@ def health():
 
 
 @api.get("/settings")
+@login_required
 def settings():
     return {"thresholds": current_app.config["THRESHOLDS"]}
 
@@ -125,12 +128,11 @@ def verify():
     ), 201
 
 
-# --- Compliance dashboard ---------------------------------------------------
-# TODO: protect these routes with officer authentication before any real use;
-# they expose biometric images.
+# --- Compliance dashboard (signed-in officers only) ------------------------
 
 
 @api.get("/verifications")
+@login_required
 def list_verifications():
     status = request.args.get("status")
     rows = Verification.query.order_by(Verification.created_at.desc()).all()
@@ -141,12 +143,14 @@ def list_verifications():
 
 
 @api.get("/verifications/<vid>")
+@login_required
 def get_verification(vid):
     v = db.get_or_404(Verification, vid, description="Verification not found.")
     return jsonify(v.to_dict())
 
 
 @api.post("/verifications/<vid>/review")
+@login_required
 def review_verification(vid):
     v = db.get_or_404(Verification, vid, description="Verification not found.")
     data = request.get_json(silent=True) or {}
@@ -160,11 +164,14 @@ def review_verification(vid):
     v.reviewer_decision = decision
     v.reviewer_notes = notes
     v.reviewed_at = datetime.now(timezone.utc)
+    v.reviewer_id = g.officer.id
+    v.reviewer_name = g.officer.name
     db.session.commit()
     return jsonify(v.to_dict())
 
 
 @api.get("/files/<kind>/<path:filename>")
+@login_required
 def get_file(kind, filename):
     if kind not in ALLOWED_KINDS:
         abort(404, description="Unknown file type.")

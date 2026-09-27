@@ -221,3 +221,47 @@ starts rejecting genuine customers, against the inclusion goal. Revisit with
 real guided selfie / ID pairs, where genuine scores should be higher.
 Caveats: the ID simulation is not a real Zimbabwean ID, and ArcFace's training
 data may overlap with CelebA celebrities, flattering these numbers.
+
+## Skin-tone fairness audit (RQ4)
+
+`ml/skin_tone.py` estimates apparent skin tone with the **Individual
+Typology Angle** (ITA) from CIELab cheek patches placed on the facial
+landmarks (categories after Chardon et al. 1991 / Del Bino et al. 2006: very
+light > 55 > light > 41 > intermediate > 28 > tan > 10 > brown > -30 > dark;
+grouped as lighter / medium / darker). ITA is lighting-sensitive — an estimate,
+not a label — and undefined on greyscale images. `ml/fairness.py` scores the
+deployed models **at their deployed thresholds** per group, with 95% Wilson
+intervals.
+
+    python ml/skin_tone.py --manifest C:/TrueSelfData/ml-data-fit/pad_manifest.csv --datasets celebaspoof lccfasd --out C:/TrueSelfData/fairness/pad_test.csv
+    python ml/fairness.py classifier --ckpt backend/weights/antispoof.pt --tones C:/TrueSelfData/fairness/pad_test.csv --data C:/TrueSelfData/ml-data-fit --out C:/TrueSelfData/fairness/antispoof
+    python ml/fairness.py match --embeddings C:/TrueSelfData/reports/MATCH_celeba_v2/embeddings.npz --out C:/TrueSelfData/fairness/match
+
+Genuine customers wrongly **auto-rejected**, by group (2026-09-27):
+
+| Check | Lighter | Medium | Darker | Darkest ("dark") | Verdict |
+|---|---|---|---|---|---|
+| Deepfake (n genuine 3510 / 1977 / 1283) | 1.0% [0.7-1.4] | 0.9% [0.6-1.4] | 1.0% [0.6-1.7] | 1.2% [0.5-2.8] | fair |
+| Face match (people 860 / 489 / 151) | 1.9% [1.4-2.7] | 1.4% [0.9-2.4] | 3.0% [1.6-5.6] | 0.0% (only 9 people) | trend, not significant |
+| **Anti-spoofing** (n 7377 / 2026 / 618) | **0.7% [0.5-0.9]** | 0.7% [0.4-1.2] | **3.2% [2.1-4.9]** | **6.9% [3.7-12.6]** | **biased, ~4.5x** |
+
+Attacks auto-approved and false matches do not differ meaningfully by group
+(deepfake 0.8-1.2%, face match ~0.1% within-group). Skin tone of an attack is
+that of the printed/displayed photo, so per-group attack rates are less
+meaningful than the genuine-face rates.
+
+**Interpretation.** The pattern follows the training data: the deepfake model,
+trained on diverse FFHQ + OpenForensics faces (1,283 darker genuine faces in
+its test set alone), is fair; the anti-spoofing model, trained on CelebA-Spoof
+whose genuine faces are overwhelmingly lighter-skinned, wrongly rejects darker
+genuine customers about 4.5x as often (9x for the darkest). Face matching
+shows the same direction but the data has too few darker-skinned people
+(151, of whom 9 "dark") to conclude.
+
+**Not yet mitigated.** Per-group thresholds are ruled out (they would use
+race at decision time). Planned data-side fixes, to be re-audited with the
+same scripts: (1) skin-tone-balanced sampling when training the anti-spoofing
+model; (2) adding diverse genuine faces (e.g. FFHQ / OpenForensics real faces)
+as bona fide examples, checking APCER does not rise; (3) evaluating face
+matching on a demographically balanced identity dataset (e.g. BFW, RFW) with
+many more darker-skinned people.

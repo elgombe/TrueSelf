@@ -44,5 +44,16 @@ class Config:
         # Re-derive when the model changes.
         "antispoof": {"approve": 0.961, "reject": 0.351},
         "deepfake": {"approve": 0.044, "reject": 0.97},
-        "match": {"approve": 0.45, "reject": 0.25},
+        # match: ArcFace (buffalo_l) selfie vs simulated ID portrait (64-110 px
+        # face, printed/re-photographed, half greyscale), ml/match_eval.py on
+        # 1500 CelebA-Spoof subjects, 2026-09-27. approve = FMR 0.1% on a
+        # calibration half of subjects (held-out half: 0.13% of impostors
+        # approved, 94% of genuine approved). reject = 0.00: cosine <= 0 means
+        # unrelated faces, and on inspection almost every "genuine" pair that low
+        # was a CelebA labelling error (two different people). Held-out half:
+        # 2.0% of "genuine" pairs rejected (mostly those errors), impostors 45%
+        # rejected / 55% referred. Higher values (0.05: 3.2%, 0.10: 4.7%) start
+        # rejecting real genuine pairs in hard conditions; revisit on real
+        # selfie/ID pairs.
+        "match": {"approve": 0.211, "reject": 0.0},
     }

@@ -172,3 +172,52 @@ live faces auto-rejected, 42% auto-approved, 31% referred. Held-out ISO/IEC
 attack-type labels, so APCER is over all attacks; CelebA-Spoof live images are
 mostly studio celebrity photos, a known bias; LCC-FASD test files are
 anonymised, so its halves are split by blocks of consecutive frames.
+
+## Face matching calibration (Objective 3)
+
+`ml/match_eval.py` calibrates the backend's ArcFace (insightface buffalo_l)
+selfie-vs-ID threshold. Genuine pairs are two photos of one person, impostor
+pairs two people; the ID side is put through an ID-portrait simulation (face
+64-110 px, softened, lower contrast, JPEG, half greyscale). Subjects are split
+into a calibration half (thresholds) and a report half (numbers). Embeddings
+are saved to `embeddings.npz` so thresholds can be re-derived without
+re-embedding.
+
+    python ml/match_eval.py --root C:/TrueSelfData/raw/celeba-spoof/dataset --subjects 1500
+
+Results (1500 CelebA-Spoof subjects; report half: 1,582 genuine, 2.5 M impostor pairs):
+
+| ID side | EER | FNMR @ FMR 0.1% | Genuine auto-approved |
+|---|---|---|---|
+| ordinary photo | 4.6% | 5.4% | 94.6% |
+| simulated ID portrait | 4.7% | 5.9% | 94.1% |
+| 96 px face | 4.8% | 5.6% | 94.5% |
+| 64 px face | 4.8% | 6.3% | 93.8% |
+| 48 px face | 5.0% | 8.0% | 92.1% |
+| 32 px face | 7.1% | 22.5% | 75.9% |
+
+Thresholds (backend `config.py`): approve >= 0.211 (0.13% of held-out impostors
+pass, 94% of genuine approved). The previous guesses (0.45 / 0.25) would have
+referred about a third of genuine customers and auto-rejected some. ID
+portraits narrower than 48 px are flagged as a capture-quality issue
+(`MIN_ID_FACE_PX`).
+
+**Reject threshold.** Calibrating it at FNMR 1% gave -0.024, which referred 70%
+of impostors instead of rejecting them. Inspecting the lowest-scoring "genuine"
+pairs (`embeddings.npz` stores image paths) showed they are almost all CelebA
+labelling errors: two different people filed as one. Pairs at 0.05-0.20 are a
+mix of such errors and real same-person pairs in hard conditions (extreme pose,
+sunglasses, expression, tiny images). On the held-out half:
+
+| Reject at | "Genuine" rejected | Impostors rejected / referred |
+|---|---|---|
+| -0.024 | 1.5% | 30% / 70% |
+| **0.00 (chosen)** | **2.0%** (mostly label errors) | **45% / 55%** |
+| 0.05 | 3.2% | 77% / 23% |
+| 0.10 | 4.7% | 94% / 6% |
+
+0.00 is used: cosine <= 0 means the faces are unrelated, and going higher
+starts rejecting genuine customers, against the inclusion goal. Revisit with
+real guided selfie / ID pairs, where genuine scores should be higher.
+Caveats: the ID simulation is not a real Zimbabwean ID, and ArcFace's training
+data may overlap with CelebA celebrities, flattering these numbers.

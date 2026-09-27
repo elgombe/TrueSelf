@@ -4,6 +4,9 @@ from PIL import Image, ImageFilter, ImageOps, ImageStat
 
 MIN_FACE_SIDE = 160  # px; below this the models are unreliable
 MIN_SHARPNESS = 60.0  # edge-map variance; below this the image is likely blurred
+# ID portrait width in px. ml/match_eval.py: at 48 px ArcFace still approves 92%
+# of genuine pairs (94% at 64+ px); at 32 px only 76%, and misses 22.5% at FMR 0.1%.
+MIN_ID_FACE_PX = 48
 
 
 def load_image(path):
@@ -52,4 +55,9 @@ def face_issues(faces, label):
         return [f"No face was found in the {label} image."]
     if label == "selfie" and len(faces) > 1:
         return ["More than one face is visible in the selfie."]
+    if label == "ID document":
+        x1, _, x2, _ = faces[0].bbox
+        if x2 - x1 < MIN_ID_FACE_PX:
+            return ["The photo on the ID is too small to compare reliably. "
+                    "Hold the camera closer to the ID so the portrait fills more of the picture."]
     return []
